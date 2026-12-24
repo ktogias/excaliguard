@@ -35,6 +35,6 @@ By submitting a contribution, you agree to license it under the project's [MIT l
 
 ## Project knowledge and review
 
-Use short-lived branches and open a pull request against `main`. See [the maintainer guide](docs/knowledge.md) to initialize the pinned Gnostoa toolkit, run validation and navigate the recovery contract. The installer remains independent of this tooling.
+Check the [decision log](knowledge/index.md#decisions) before revising an existing choice. Use short-lived branches and open a pull request against `main`. See [the maintainer guide](docs/knowledge.md) to initialize the pinned Gnostoa toolkit, run validation and navigate the recovery contract. The installer remains independent of this tooling.
 
 Explain the expected behavior and describe what would fail without your change. For emergency fixes record the incident, authorized human decision, impact, narrowest safe rollback and follow-up review in the pull request. Never bypass repository controls. Treat automated feedback as advisory. A bot cannot verify a claim on a human owner's behalf.

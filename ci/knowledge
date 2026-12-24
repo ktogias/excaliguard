@@ -22,11 +22,11 @@ case "${1:-check}" in
     ;;
   context)
     knowledge_cli context-pack --profile .knowledge/profile.yaml --bundle knowledge \
-      --seed excaliguard.system.recovery --depth 2 --max-tokens 1200
+      --seed excaliguard.system.recovery --depth 2 --max-tokens 2200
     ;;
   adoption)
     knowledge_cli adoption-check --execution-route native --seed excaliguard.system.recovery \
-      --depth 2 --max-tokens 1200 --output-dir "${2:?Provide a new directory outside the repository}"
+      --depth 2 --max-tokens 2200 --output-dir "${2:?Provide a new directory outside the repository}"
     ;;
   *) echo 'usage: ./ci/knowledge [check|context|adoption OUTPUT_DIR]' >&2; exit 2 ;;
 esac

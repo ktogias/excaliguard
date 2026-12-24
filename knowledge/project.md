@@ -9,6 +9,11 @@ x-project-knowledge:
   owners: ["human:ktogias"]
   scope: [excaliguard]
   relations:
+    - {kind: governed-by, target: /decisions/0001-dedicated-pwa.md}
+    - {kind: governed-by, target: /decisions/0005-standalone-installer.md}
+    - {kind: governed-by, target: /decisions/0006-mit-license.md}
+    - {kind: governed-by, target: /decisions/0007-gnostoa-pilot.md}
+    - {kind: governed-by, target: /decisions/0008-protected-main.md}
     - {kind: contains, target: /recovery.md}
     - {kind: references, target: /sources.md}
 ---

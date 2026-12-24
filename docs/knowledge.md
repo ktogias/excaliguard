@@ -2,7 +2,7 @@
 
 ExcaliGuard uses [Gnostoa v0.2.0](https://github.com/ktogias/gnostoa/releases/tag/v0.2.0) to track the recovery contract. The first slice answers three questions. What survives a crash before Ctrl+S? When can the helper overwrite a selected file? Which tests exercise these boundaries?
 
-The [project index](../knowledge/index.md) leads to five project-owned Markdown records. The source inventory links behavior to code and tests. Drafts are pending human verification. The [operator guides](troubleshooting.md) remain outside the structured bundle.
+Start with the [decision log](../knowledge/index.md#decisions) for the reasoning behind the installer, recovery, named writes, distribution and review rules. The [project index](../knowledge/index.md) also links to the contract and requirement. The source inventory links behavior to code and tests. Drafts are pending human verification. The [operator guides](troubleshooting.md) remain outside the structured bundle.
 
 ## Local verification
 

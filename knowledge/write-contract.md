@@ -9,6 +9,8 @@ x-project-knowledge:
   owners: ["human:ktogias"]
   scope: [recovery]
   relations:
+    - {kind: governed-by, target: /decisions/0003-unnamed-recovery.md}
+    - {kind: governed-by, target: /decisions/0004-named-autosave.md}
     - {kind: references, target: /sources.md}
 ---
 

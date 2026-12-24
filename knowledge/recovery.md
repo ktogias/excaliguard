@@ -9,6 +9,7 @@ x-project-knowledge:
   owners: ["human:ktogias"]
   scope: [excaliguard, recovery]
   relations:
+    - {kind: governed-by, target: /decisions/0002-private-pipe.md}
     - {kind: implements, target: /requirement.md}
     - {kind: conforms-to, target: /write-contract.md}
     - {kind: references, target: /sources.md}
