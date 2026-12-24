@@ -15,7 +15,15 @@ if ! test "$KNOWLEDGE_KIT_REVISION" = "$(git rev-parse :.knowledge-kit)" ||
   echo 'Restore the pinned Gnostoa revision and its tracked files before running project checks.' >&2
   exit 1
 fi
-knowledge_cli() { python3 -m tools.cli "$@"; }
+# Include ignored files: they can still be imported by Python. Capture the
+# command separately so a failed Git inspection cannot count as a clean tree.
+untracked=$(git -C .knowledge-kit ls-files --others)
+if test -n "$untracked"; then
+  echo 'Remove untracked or ignored files from the pinned Gnostoa checkout before running project checks.' >&2
+  exit 1
+fi
+# Do not let a module in the project working directory shadow the toolkit.
+knowledge_cli() { python3 -P -m tools.cli "$@"; }
 
 case "${1:-check}" in
   check)

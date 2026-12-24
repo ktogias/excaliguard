@@ -88,6 +88,9 @@ class Recovery {
       }
       fs.renameSync(tmp, this.latest);
       flushDirectory(this.directory);
+      // Advance the committed identities only after directory sync succeeds.
+      // If an earlier mutation succeeded but sync failed, the next write
+      // starts a fresh folder rather than rotating uncertain recovery files.
       if (rotate) {
         this.prevId = this.lastId;
         this.previousComplete = this.latestComplete;

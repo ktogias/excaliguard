@@ -1,0 +1,50 @@
+#!/bin/sh
+# Exercise the project wrapper with a disposable synthetic toolkit checkout.
+set -eu
+src=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+cd "$tmp"
+git init -q
+mkdir -p ci .knowledge-kit/tools
+cp "$src/knowledge" ci/knowledge
+git -C .knowledge-kit init -q
+printf '%s\n' 'print("PINNED")' > .knowledge-kit/tools/cli.py
+printf '%s\n' 'ignored.py' > .knowledge-kit/.gitignore
+git -C .knowledge-kit add .
+git -C .knowledge-kit -c user.name=Fixture -c user.email=fixture@example.invalid \
+    -c core.hooksPath=/dev/null commit -qm fixture
+pin=$(git -C .knowledge-kit rev-parse HEAD)
+git update-index --add --cacheinfo "160000,$pin,.knowledge-kit"
+expected=$(printf 'PINNED\nPINNED\nPINNED\nPINNED')
+test "$(sh ci/knowledge check)" = "$expected"
+
+# A benign startup/module file would run before the CLI if imported.
+printf '%s\n' 'print("UNPINNED")' > .knowledge-kit/sitecustomize.py
+if sh ci/knowledge check >out 2>&1; then
+    echo 'Untracked toolkit file was not rejected' >&2
+    exit 1
+fi
+grep -q 'untracked' out
+if grep -q '^UNPINNED$' out; then
+    echo 'Untracked Python startup executed' >&2
+    exit 1
+fi
+rm .knowledge-kit/sitecustomize.py
+
+# Git ignore rules must not make executable files trusted.
+printf '%s\n' 'print("UNPINNED")' > .knowledge-kit/ignored.py
+if sh ci/knowledge check >out 2>&1; then
+    echo 'Ignored toolkit file was not rejected' >&2
+    exit 1
+fi
+grep -q 'untracked' out
+rm .knowledge-kit/ignored.py
+
+# A project-root module must not shadow the pinned CLI.
+mkdir tools
+touch tools/__init__.py
+printf '%s\n' 'print("UNPINNED")' > tools/cli.py
+test "$(sh ci/knowledge check)" = "$expected"
+echo 'Pinned toolkit wrapper checks passed.'

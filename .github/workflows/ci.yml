@@ -26,6 +26,8 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/knowledge"
           . "$RUNNER_TEMP/knowledge/bin/activate"
           python -m pip install --only-binary=:all: --require-hashes -r .knowledge-kit/requirements/runtime.lock
+          ./ci/test-knowledge
+          shellcheck ci/test-knowledge ci/knowledge
           ./ci/knowledge check
           ./ci/knowledge context > "$RUNNER_TEMP/context.md"
           ./ci/knowledge context | cmp - "$RUNNER_TEMP/context.md"

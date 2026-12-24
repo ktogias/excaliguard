@@ -24,7 +24,7 @@ python -m pip install --only-binary=:all: --require-hashes -r .knowledge-kit/req
 ./ci/verify release
 ```
 
-The native route uses the pinned Python source. The gitlink and [lock](../.knowledge/kit.lock.yaml) bind the documentation and tooling to the same revision, public-surface digest and published OCI identity. The image is recorded for traceability. Native execution makes no claim to have run the image. Gnostoa remains a separate Apache-2.0 dependency. ExcaliGuard and its original project records are MIT licensed.
+The native route uses the pinned Python source. The gitlink and [lock](../.knowledge/kit.lock.yaml) bind the documentation and tooling to the same revision, public-surface digest and published OCI identity. The image is recorded for traceability. Native execution makes no claim to have run the image. Keep the toolkit checkout free of untracked or ignored files; the wrapper rejects them before Python starts. The policy job runs `./ci/test-knowledge` in a disposable synthetic checkout to check this boundary and prevent a project-root module from shadowing the toolkit. Gnostoa remains a separate Apache-2.0 dependency. ExcaliGuard and its original project records are MIT licensed.
 
 ## Reviewing project adoption
 

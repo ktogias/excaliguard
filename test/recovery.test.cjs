@@ -105,3 +105,34 @@ test('pending images without file IDs leave a complete previous copy intact', (t
   }
   assert.equal(read(r.previous), scene('a'));
 });
+
+test('a failed directory sync leaves the last confirmed complete snapshot in an older folder', (t) => {
+  const r = setup(t);
+  r.write(scene('a'));
+  const complete = scene('a', 'b');
+  r.write(complete);
+  const old = r.directory, latest = r.latest, previous = r.previous;
+  const partial = (id) => {
+    const doc = JSON.parse(scene('a', id));
+    doc.elements[1] = { id, type: 'image', fileId: 'missing' };
+    return JSON.stringify(doc);
+  };
+  const sync = fs.fsyncSync;
+  let directories = 0;
+  t.mock.method(fs, 'fsyncSync', (fd) => {
+    if (fs.fstatSync(fd).isDirectory() && ++directories === 2)
+      throw Error('simulated final directory sync failure');
+    return sync(fd);
+  });
+  assert.throws(() => r.write(partial('c')), /simulated final directory sync failure/);
+  assert.equal(read(previous), complete);
+  assert.equal(read(latest), partial('c'));
+  // The failed revision was never acknowledged. Do not treat it as a new
+  // durable baseline or rotate the old files again: retry in a fresh folder.
+  r.write(partial('d'));
+  assert.notEqual(r.directory, old);
+  assert.equal(read(previous), complete);
+  assert.equal(read(latest), partial('c'));
+  assert.equal(read(r.latest), partial('d'));
+  assert.equal(fs.existsSync(r.previous), false);
+});

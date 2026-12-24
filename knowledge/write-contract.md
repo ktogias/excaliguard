@@ -38,4 +38,4 @@ After a successful manual save and an idle interval, check the selected handle, 
 
 ## Failure semantics
 
-Lost write permission or a metadata mismatch disarms the selected file. Continue independent recovery. The metadata test cannot exclude racing writes. A sudden interruption can lose data newer than the last confirmed snapshot.
+If rotation or replacement changes the observed files but directory sync fails, the writer reports failure rather than advancing confirmed identities. The next write starts a fresh folder on identity mismatch, preserving the earlier folder, including its last confirmed complete copy if present. Lost write permission or a metadata mismatch disarms the selected file. Continue independent recovery. The metadata test cannot exclude racing writes. A sudden interruption can lose data newer than the last confirmed snapshot.
