@@ -43,7 +43,8 @@ module.exports = function install(key, binding, lang) {
       generation = 0,
       busy = false,
       paused = false,
-      conflict = false;
+      conflict = false,
+      seenContent = false;
     let submitted = '',
       confirmed = '',
       changed = true,
@@ -167,10 +168,14 @@ module.exports = function install(key, binding, lang) {
         missingSince = 0;
         submitted = confirmed = '';
         pending = 0;
-        if (active?.hadContent) disarm();
+        // Clearing an observed nonempty scene invalidates an in-flight manual
+        // activation too, even while there is no active file.
+        if (seenContent || active?.hadContent) disarm();
+        seenContent = false;
         status();
         return;
       }
+      seenContent = true;
       const source = api.getFiles();
       const rev = revision(els, s, source);
       const missing = missingImage(els, source);
@@ -242,11 +247,15 @@ module.exports = function install(key, binding, lang) {
       const original = action.perform;
       action.perform = async function (...args) {
         manual++;
-        const attempt = ++generation;
         try {
           const s = api.getAppState(),
-            els = api.getSceneElements(),
+            els = api.getSceneElements().filter((e) => !e.isDeleted),
             rev = revision(els, s);
+          // A new explicit save of an empty drawing is allowed to arm it.
+          // Invalidate any earlier authorization before beginning this attempt.
+          if (!els.length && (seenContent || active?.hadContent)) disarm();
+          seenContent = !!els.length;
+          const attempt = ++generation;
           const result = await original.apply(this, args);
           const file = result?.appState?.fileHandle;
           if (file && attempt === generation) {

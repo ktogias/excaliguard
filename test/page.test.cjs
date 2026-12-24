@@ -320,3 +320,58 @@ test('becoming visible waits for missing images; hiding still flushes the latest
   assert.equal(e.copies.length, 3, 'hidden page flushes despite the missing image');
   assert.equal(e.copies[2].elements.length, 3);
 });
+
+test('clear and redraw before pending manual metadata completes cannot rearm the old file', async () => {
+  const e = editor();
+  e.draw();
+  e.draw();
+  const original = e.file.getFile;
+  let release, reached;
+  const waiting = new Promise((resolve) => { reached = resolve; });
+  e.file.getFile = async () => {
+    e.file.getFile = original;
+    await new Promise((resolve) => { release = resolve; reached(); });
+    return original.call(e.file);
+  };
+  const saving = e.manual();
+  await waiting;
+  e.elements.length = 0;
+  e.capture();
+  e.elements.push({ type: 'rectangle', id: 'replacement', version: 1 });
+  e.capture();
+  release();
+  await saving;
+  await e.advance(3100);
+  assert.deepEqual(e.writes, [2], 'clear must cancel the pending activation, not just active writes');
+  assert.equal(e.copies.at(-1).elements[0].id, 'replacement');
+  await e.manual();
+  e.draw();
+  await e.advance(3100);
+  assert.deepEqual(e.writes, [2, 1, 2], 'new explicit save arms autosave again');
+});
+test('a deliberate first save of an empty drawing can still arm autosave', async () => {
+  const e = editor();
+  const original = e.file.getFile;
+  e.file.getFile = async () => {
+    e.file.getFile = original;
+    e.capture();
+    return original.call(e.file);
+  };
+  await e.manual();
+  e.draw();
+  await e.advance(3100);
+  assert.deepEqual(e.writes, [0, 1]);
+});
+
+test('explicit empty save after clear still arms the new drawing, not a stale attempt', async () => {
+  const e = editor();
+  e.draw();
+  await e.manual();
+  e.elements.length = 0;
+  // Do not wait for a separate scheduled capture before the new explicit save.
+  await e.manual();
+  e.elements.push({ type: 'rectangle', id: 'new', version: 1 });
+  e.capture();
+  await e.advance(3100);
+  assert.deepEqual(e.writes, [1, 0, 1]);
+});

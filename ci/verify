@@ -61,7 +61,7 @@ switch (suite) {
     run(process.execPath, ['--test']);
     break;
   case 'integration':
-    run(process.execPath, ['--test', 'test/installer.test.cjs', 'test/controller.test.cjs']);
+    run(process.execPath, ['--test', 'test/installer.test.cjs', 'test/controller.test.cjs', 'test/release.test.cjs']);
     break;
   case 'smoke':
   case 'release': {

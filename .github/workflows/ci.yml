@@ -64,12 +64,16 @@ jobs:
       - name: Check release reproducibility
         if: github.ref_type == 'tag' || github.event_name == 'release'
         run: ./ci/verify release
-      - name: Compare published bytes with the tested installer
-        if: github.event_name == 'release'
-        run: |
-          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
-          curl -fsSL "$base/install.sh" | cmp - dist/install.sh
-          curl -fsSL "$base/SHA256SUMS" | cmp - dist/SHA256SUMS
+      - name: Retain verified release artifact
+        if: github.event_name == 'push' && github.ref_type == 'tag' && matrix.node == 22
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2, pinned by Gnostoa
+        with:
+          name: excaliguard-release-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            dist/install.sh
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 90
   merge-candidate:
     if: always()
     needs: [policy, fast, regression]
@@ -85,3 +89,24 @@ jobs:
           test "$POLICY" = success
           test "$FAST" = success
           test "$REGRESSION" = success
+
+  published-release:
+    if: github.event_name == 'release'
+    needs: [merge-candidate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Verify published bytes against the original tag CI artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release.cjs verify-published "$GITHUB_REF_NAME"

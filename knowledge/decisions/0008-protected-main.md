@@ -25,7 +25,7 @@ Protect `main` for administrators too. Require a pull request, up-to-date checks
 
 ## Consequences
 
-The maintainer can merge a reviewed change without a second account. A green check cannot confer human verification. New reviewer integrations require separate selection. Keep the required status names aligned with workflow changes to avoid blocking merges.
+The maintainer can merge a reviewed change without a second account. A green check cannot confer human verification. A candidate may change its own workflow, test adapter or tests, so required status names alone cannot attest to the verifier itself. For changes to verification or policy, the accountable maintainer compares the diff against the protected base and checks intended passing and failing cases with a trusted verification definition outside the candidate's control. Record the base, candidate and provider test-merge revisions, the independently established expected behavior, commands/results and human disposition before integration. Provider negative-control receipts show the required gate failed and recovered, not that an attempted merge was refused or that future candidate-defined checks are independently trustworthy. No second mandatory human or GitHub approver is required. New reviewer integrations require separate selection. Keep the required status names aligned with workflow changes to avoid blocking merges.
 
 ## Evidence
 

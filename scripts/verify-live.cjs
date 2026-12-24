@@ -18,7 +18,7 @@ async function eventually(fn, ms = 12000) {
   }
   throw Error('Timed out waiting for ' + fn.toString().slice(0, 120));
 }
-async function run() {
+async function run(clearRace = false) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'excalidraw-live-'));
   const root = path.join(temp, 'copies');
   const browser = start(
@@ -103,6 +103,25 @@ async function run() {
         );
       }
     }
+    if (clearRace) {
+      // Delay only the helper's post-save fingerprint read, not the editor's
+      // save itself. The OPFS handle and all synthetic content are disposable.
+      await evaluate(() => {
+        const picker = window.showSaveFilePicker;
+        window.showSaveFilePicker = async () => {
+          const handle = await picker();
+          const original = handle.getFile.bind(handle);
+          handle.getFile = async () => {
+            if (!window.testGateStarted && new Error().stack.includes('at meta')) {
+              window.testGateStarted = true;
+              await new Promise((resolve) => { window.releaseTestGate = resolve; });
+            }
+            return original();
+          };
+          return handle;
+        };
+      });
+    }
     const recovery = documents.get(sid).recovery;
     const count = (f) =>
       f && fs.existsSync(f) ? JSON.parse(fs.readFileSync(f)).elements.length : 0;
@@ -114,6 +133,45 @@ async function run() {
     assert.deepEqual(await counts(), []);
     console.log('Recovered two edits before the first manual save.');
     await key('s', 2);
+    if (clearRace) {
+      const fileIds = () => evaluate(async () => {
+        const file = await FileSystemFileHandle.prototype.getFile.call(window.testHandles[0]);
+        return JSON.parse(await file.text()).elements.filter((e) => !e.isDeleted).map((e) => e.id);
+      });
+      const sceneSize = () => evaluate(() => {
+        const root = document.querySelector('.excalidraw-container') || document.querySelector('canvas.interactive');
+        const field = Object.keys(root).find((key) => key.startsWith('__reactFiber$'));
+        for (let fiber = root[field]; fiber; fiber = fiber.return) {
+          const editor = fiber.stateNode;
+          if (editor?.api?.getSceneElements && editor.api.getAppState)
+            return editor.api.getSceneElements().filter((e) => !e.isDeleted).length;
+        }
+        return null;
+      });
+      await eventually(() => evaluate(() => !!window.testGateStarted));
+      const before = await fileIds();
+      assert.equal(before.length, 2);
+      await key('a', 2);
+      for (const type of ['rawKeyDown', 'keyUp']) {
+        await call('Input.dispatchKeyEvent', {
+          type, modifiers: 0, key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46,
+        }, sid);
+      }
+      await eventually(async () => (await sceneSize()) === 0);
+      // Allow the normal capture interval to observe the empty scene.
+      await pause(900);
+      await rectangle(580);
+      await eventually(() => count(recovery.latest) === 1);
+      await evaluate(() => window.releaseTestGate());
+      await pause(4000);
+      assert.deepEqual(await fileIds(), before, 'a stale manual save must not overwrite the old drawing');
+      await eventually(() => evaluate(() =>
+        document.getElementById('excalidraw-local-recovery').textContent === 'Recovery copy ✓'
+      ));
+      assert.deepEqual(errors, []);
+      console.log('Clear and redraw during manual metadata preserved both original file elements.');
+      return;
+    }
     await eventually(() =>
       evaluate(
         () => document.getElementById('excalidraw-local-recovery').textContent === 'Autosave ✓',
@@ -155,7 +213,9 @@ async function run() {
     fs.rmSync(temp, { recursive: true, force: true });
   }
 }
-run().catch((err) => {
+if (process.argv.slice(2).some((arg) => arg !== '--clear-race'))
+  throw Error('usage: node scripts/verify-live.cjs [--clear-race]');
+run(process.argv.includes('--clear-race')).catch((err) => {
   console.error(err);
   process.exitCode = 1;
 });

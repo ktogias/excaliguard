@@ -136,3 +136,40 @@ test('a failed directory sync leaves the last confirmed complete snapshot in an 
   assert.equal(read(r.latest), partial('d'));
   assert.equal(fs.existsSync(r.previous), false);
 });
+
+test('failed new-session root sync cannot mix its directory with prior snapshot paths', (t) => {
+  const r = setup(t);
+  r.write(scene('a'));
+  const directory = r.directory, latest = r.latest, previous = r.previous;
+  const open = fs.openSync, sync = fs.fsyncSync;
+  const targets = new Map(), synced = [];
+  let inject = true;
+  t.mock.method(fs, 'openSync', (...args) => {
+    const fd = open(...args);
+    targets.set(fd, args[0]);
+    return fd;
+  });
+  t.mock.method(fs, 'fsyncSync', (fd) => {
+    const target = targets.get(fd);
+    if (inject && target === r.root) {
+      inject = false;
+      throw Error('simulated new-session root directory sync failure');
+    }
+    synced.push(target);
+    return sync(fd);
+  });
+  assert.throws(() => r.write(scene('unrelated')), /new-session root directory sync failure/);
+  assert.equal(r.directory, directory, 'failed creation must not commit new folder identity');
+  assert.equal(r.latest, latest);
+  assert.equal(r.previous, previous);
+  assert.equal(read(latest), scene('a'));
+  synced.length = 0;
+  r.write(scene('a', 'b'));
+  assert.equal(path.dirname(r.latest), r.directory);
+  assert.ok(synced.includes(path.dirname(r.latest)), 'sync the destination directory before acknowledging');
+  assert.equal(read(previous), scene('a'));
+  assert.equal(read(latest), scene('a', 'b'));
+  r.write(scene('unrelated'));
+  assert.notEqual(r.directory, directory);
+  assert.equal(read(latest), scene('a', 'b'));
+});

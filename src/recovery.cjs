@@ -38,11 +38,15 @@ class Recovery {
   }
   start() {
     fs.mkdirSync(this.root, { mode: 0o700, recursive: true });
-    this.directory = path.join(this.root, stamp());
-    fs.mkdirSync(this.directory, { mode: 0o700 });
+    const directory = path.join(this.root, stamp());
+    fs.mkdirSync(directory, { mode: 0o700 });
     flushDirectory(this.root);
-    this.latest = path.join(this.directory, this.names[0]);
-    this.previous = path.join(this.directory, this.names[1]);
+    // Do not mix the new directory with the previous session's paths and
+    // identities if creation or the root directory sync fails.
+    this.directory = directory;
+    this.latest = path.join(directory, this.names[0]);
+    this.previous = path.join(directory, this.names[1]);
+    this.ids = null;
     this.lastId = this.prevId = null;
     this.latestComplete = this.previousComplete = false;
   }

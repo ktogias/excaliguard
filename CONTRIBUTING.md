@@ -19,6 +19,7 @@ The optional integration test needs Google Chrome, a working Chrome sandbox and 
 
 ```sh
 node scripts/verify-live.cjs
+node scripts/verify-live.cjs --clear-race
 ```
 
 Set `CHROME_BIN` to an absolute executable path if needed. When testing the installer manually, use a disposable Linux desktop account. Confirm that installing twice preserves the original launcher, then uninstall and verify that the PWA and recovery copies remain.

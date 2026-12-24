@@ -28,7 +28,7 @@ The browser submits JSON scenes to Node over a private pipe. Node chooses the re
 
 - Reject empty or invalid recovery scenes. A deliberate clear does not silently erase the last copy.
 - Match each acknowledgment to its transmission. Only a successful receipt for the latest complete snapshot allows an automatic primary write. Refresh recovery as each image becomes available, even when the element version is unchanged. A live image without a file ID or image data makes the copy partial.
-- Opening a file alone does not arm in-place autosave. A successful manual save to a local `.excalidraw` file is required for the session.
+- Clearing a nonempty scene invalidates both active named writes and any pending manual-save activation. A deliberate new manual save, including to an empty drawing, can arm a new session. Opening a file alone does not arm in-place autosave. A successful manual save to a local `.excalidraw` file is required for the session.
 
 ## Operations
 
@@ -38,4 +38,4 @@ After a successful manual save and an idle interval, check the selected handle, 
 
 ## Failure semantics
 
-If rotation or replacement changes the observed files but directory sync fails, the writer reports failure rather than advancing confirmed identities. The next write starts a fresh folder on identity mismatch, preserving the earlier folder, including its last confirmed complete copy if present. Lost write permission or a metadata mismatch disarms the selected file. Continue independent recovery. The metadata test cannot exclude racing writes. A sudden interruption can lose data newer than the last confirmed snapshot.
+A new recovery session commits its directory, snapshot paths and identities together only after creation and root directory sync succeed. A failure leaves earlier session state intact. If rotation or replacement changes the observed files but directory sync fails, the writer reports failure rather than advancing confirmed identities. The next write starts a fresh folder on identity mismatch, preserving the earlier folder, including its last confirmed complete copy if present. Lost write permission or a metadata mismatch disarms the selected file. Continue independent recovery. The metadata test cannot exclude racing writes. A sudden interruption can lose data newer than the last confirmed snapshot.

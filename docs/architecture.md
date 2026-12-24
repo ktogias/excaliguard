@@ -35,7 +35,7 @@ An empty canvas never replaces the last nonempty copy. A new editor session, a s
 
 A successful manual save in this session arms in-place autosave for an `.excalidraw` file. After a confirmed, complete recovery snapshot and two seconds without changes, the helper checks that the file handle is still active, write access is granted and the size and modification time match its last observation. It uses Excalidraw's save action. Pausing this step leaves recovery running.
 
-The metadata check can miss same-size edits with identical timestamps and races with another writer. Avoid concurrent editors on the same file. Collaboration and view-only mode are excluded. The helper disarms named writes on detected file changes, revoked access, cross-tab scene updates and clearing a previously nonempty drawing.
+The metadata check can miss same-size edits with identical timestamps and races with another writer. Avoid concurrent editors on the same file. Collaboration and view-only mode are excluded. The helper disarms named writes on detected file changes, revoked access, cross-tab scene updates and clearing a previously nonempty drawing, including a manual activation still waiting for its file metadata. New session paths become active only after directory creation and root sync succeed.
 
 ## Compatibility
 
