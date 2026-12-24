@@ -60,7 +60,7 @@ class Recovery {
     }
     const ids = new Set(doc.elements.map((e) => e.id));
     const complete = doc.elements.every(
-      (e) => e.isDeleted || !e.fileId || !!doc.files?.[e.fileId]?.dataURL,
+      (e) => e.isDeleted || (e.fileId ? !!doc.files?.[e.fileId]?.dataURL : e.type !== 'image'),
     );
     if (
       !this.directory ||

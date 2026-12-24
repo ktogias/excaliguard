@@ -90,3 +90,34 @@ test('profile ownership checks compare complete desktop arguments and the primar
   );
   assert.throws(() => inspect(dirs), /Another Chrome profile/);
 });
+test('a managed entry requires its primary marker, Node and the installed helper path', (t) => {
+  const { dirs, original, config } = fixture(t);
+  installHelper(dirs, original, config, '/usr/bin/xdg-open');
+  const current = fs.readFileSync(dirs.entry, 'utf8');
+  for (const other of [
+    current.replace(process.execPath, '/other/executable'),
+    current.replace('X-Excalidraw-Autosave=true', ''),
+    current.replace('X-Excalidraw-Autosave=true', '') + 'X-Excalidraw-Autosave=true\n',
+    current.replace('launch.cjs', 'other.cjs'),
+  ]) {
+    fs.writeFileSync(dirs.entry, other);
+    assert.throws(() => inspect(dirs), /Another Chrome profile/);
+    assert.equal(fs.readFileSync(dirs.entry, 'utf8'), other);
+  }
+});
+test('recognize the original markerless prototype only with matching files', (t) => {
+  const { dirs, original, config } = fixture(t);
+  fs.mkdirSync(dirs.dest);
+  fs.writeFileSync(dirs.original, original);
+  const legacy = desktop(original, dirs, config.root, '/usr/bin/xdg-open').replace(
+    'X-Excalidraw-Autosave=true\n',
+    '',
+  );
+  fs.writeFileSync(dirs.entry, legacy);
+  assert.throws(() => inspect(dirs), /Another Chrome profile/);
+  for (const name of ['page.js', 'launch.cjs', 'controller.cjs', 'recovery.cjs', 'README.txt'])
+    fs.writeFileSync(path.join(dirs.dest, name), '');
+  assert.equal(inspect(dirs).managed, true);
+  fs.writeFileSync(dirs.entry, legacy.replace(process.execPath, '/other/executable'));
+  assert.throws(() => inspect(dirs), /Another Chrome profile/);
+});

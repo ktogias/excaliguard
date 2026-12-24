@@ -237,12 +237,17 @@ test('a failed complete write cannot inherit a prior success for the same revisi
   e.draw();
   await e.manual();
   e.draw();
-  e.elements.length = 0;
-  e.capture();
-  e.draw(false);
+  e.draw();
+  e.elements.pop();
+  e.capture(false);
   assert.match(e.badge.textContent, /failed/);
+  assert.equal(e.badge.disabled, false);
   await e.advance(3000);
   assert.deepEqual(e.writes, [1]);
+  assert.equal(e.copies.at(-1).elements.length, 2);
+  e.ack(e.copies.length - 1);
+  await e.advance(3000);
+  assert.deepEqual(e.writes, [1, 2]);
 });
 test('a cross-tab change during a manual save prevents rearming after metadata arrives', async () => {
   const e = editor();
@@ -258,4 +263,37 @@ test('a cross-tab change during a manual save prevents rearming after metadata a
   await e.advance(3100);
   assert.deepEqual(e.writes, [1]);
   assert.equal(e.copies.length, 2);
+});
+test('a newly loaded image reaches disk even when a second image is still missing', async () => {
+  const e = editor();
+  e.draw();
+  await e.manual();
+  for (const id of ['one', 'two']) {
+    e.elements.push({ id, type: 'image', fileId: id, version: 1 });
+  }
+  e.capture();
+  assert.deepEqual(e.copies[1].files, {});
+  e.files.one = { dataURL: 'data:image/png;base64,AA==' };
+  e.capture();
+  assert.deepEqual(e.copies[2]?.files, e.files);
+  e.capture();
+  assert.equal(e.copies.length, 3);
+  assert.match(e.badge.textContent, /Partial/);
+  await e.advance(3100);
+  assert.deepEqual(e.writes, [1]);
+  e.files.two = { dataURL: 'data:image/png;base64,Ag==' };
+  e.capture();
+  assert.deepEqual(e.copies[3].files, e.files);
+  await e.advance(3100);
+  assert.deepEqual(e.writes, [1, 3]);
+});
+test('a pending image without a file ID cannot enable a named write', async () => {
+  const e = editor();
+  e.draw();
+  await e.manual();
+  e.elements.push({ id: 'i', type: 'image', fileId: null, version: 1 });
+  e.capture();
+  await e.advance(3100);
+  assert.deepEqual(e.writes, [1]);
+  assert.match(e.badge.textContent, /Partial/);
 });

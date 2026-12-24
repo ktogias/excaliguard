@@ -95,3 +95,13 @@ test('consecutive partial snapshots cannot evict the last complete drawing', (t)
   r.write(scene('a', 'e'));
   assert.equal(read(r.previous), scene('a', 'd'));
 });
+test('pending images without file IDs leave a complete previous copy intact', (t) => {
+  const r = setup(t);
+  r.write(scene('a'));
+  for (const id of ['one', 'two']) {
+    const doc = JSON.parse(scene('a'));
+    doc.elements.push({ id, type: 'image', fileId: null });
+    r.write(JSON.stringify(doc));
+  }
+  assert.equal(read(r.previous), scene('a'));
+});

@@ -27,7 +27,7 @@ The browser submits JSON scenes to Node over a private pipe. Node chooses the re
 ## Invariants
 
 - Reject empty or invalid recovery scenes. A deliberate clear does not silently erase the last copy.
-- Match each acknowledgment to its transmission. Only a successful receipt for the latest complete snapshot allows an automatic primary write. A missing referenced image makes a copy partial, even when the element revision is unchanged.
+- Match each acknowledgment to its transmission. Only a successful receipt for the latest complete snapshot allows an automatic primary write. Refresh recovery as each image becomes available, even when the element version is unchanged. A live image without a file ID or image data makes the copy partial.
 - Opening a file alone does not arm in-place autosave. A successful manual save to a local `.excalidraw` file is required for the session.
 
 ## Operations

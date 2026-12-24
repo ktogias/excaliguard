@@ -24,10 +24,10 @@ Recovery messages carry serialized scene data. The local writer chooses every de
 
 ## Recovery
 
-1. The adapter finds the editor through its React component and subscribes to scene changes. It compares element IDs, versions and selected canvas settings to ignore selection and viewport changes.
+1. The adapter finds the editor through its React component and subscribes to scene changes. It compares element IDs, versions, referenced image availability and selected canvas settings to ignore selection and viewport changes. A newly loaded image updates recovery even if another image is still missing.
 2. During editing it checks approximately every half second, with extra checks on visibility changes and window close. It includes live elements and referenced images. It waits briefly for missing images before marking an incomplete snapshot as partial.
 3. The writer creates a timestamped directory. It writes a new temporary file, syncs its contents, and renames the new file into place. Before that rename it hard-links the old latest file into the previous slot unless a partial copy would replace a complete one. It syncs the directory around rotation. New files have mode `0600` and new session directories have mode `0700`.
-4. Each transmission carries a separate sequence number. The status indicator accepts only a matching receipt after the disk write succeeds. Closing the window can submit another edit while an earlier receipt is pending. A partial receipt never enables a named write. A full disk, unsupported filesystem or missing permissions can prevent recovery. Use a local filesystem supporting hard links, atomic rename and directory sync.
+4. Each transmission carries a separate sequence number. After each write attempt the writer reports success or failure. The indicator uses only the latest matching receipt and shows a failure if the write failed. Closing the window can submit another edit while an earlier receipt is pending. Only a successful receipt for a complete snapshot can enable a named write. A full disk, unsupported filesystem or missing permissions can prevent recovery. Use a local filesystem supporting hard links, atomic rename and directory sync.
 
 An empty canvas never replaces the last nonempty copy. A new editor session, a scene sharing no element IDs with the previous one, or an externally modified recovery file starts a separate directory. This is a heuristic. Multiple views of the same drawing can produce separate folders. Recovery stores editable scenes and images, without the editor's undo history.
 

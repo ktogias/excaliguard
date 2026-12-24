@@ -124,10 +124,16 @@ module.exports = function install(key, binding, lang) {
       const { viewBackgroundColor, gridSize, gridStep, gridModeEnabled, lockedMultiSelections } = s;
       return { viewBackgroundColor, gridSize, gridStep, gridModeEnabled, lockedMultiSelections };
     }
-    function revision(els, s) {
+    function revision(els, s, files = api.getFiles()) {
       return JSON.stringify([
         settings(s),
-        els.map((e) => [e.id, e.version, e.versionNonce, e.fileId]),
+        els.map((e) => [
+          e.id,
+          e.version,
+          e.versionNonce,
+          e.fileId,
+          e.fileId ? !!files[e.fileId]?.dataURL : null,
+        ]),
       ]);
     }
     function notice(message) {
@@ -140,7 +146,7 @@ module.exports = function install(key, binding, lang) {
       paused = false;
     }
     function missingImage(els, files) {
-      return els.some((e) => e.fileId && !files[e.fileId]?.dataURL);
+      return els.some((e) => (e.fileId ? !files[e.fileId]?.dataURL : e.type === 'image'));
     }
     function capture(closing = false) {
       if (api.isDestroyed) return;
@@ -165,8 +171,8 @@ module.exports = function install(key, binding, lang) {
         status();
         return;
       }
-      const rev = revision(els, s);
       const source = api.getFiles();
+      const rev = revision(els, s, source);
       const missing = missingImage(els, source);
       if (missing) {
         if (!missingSince) missingSince = Date.now();
@@ -188,7 +194,7 @@ module.exports = function install(key, binding, lang) {
       status();
     }
     function transmit(els, s, files) {
-      // Images can finish loading without a revision change. Match receipts to
+      // Images can finish loading without an element version change. Match receipts to
       // individual transmissions, including a final capture during pagehide.
       pending = ++sequence;
       send(

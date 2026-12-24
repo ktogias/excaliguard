@@ -64,8 +64,12 @@ function quote(value) {
   if (/[\x00-\x1f"\\$`]/.test(value)) throw Error('Unsupported character in desktop path.');
   return '"' + value.replaceAll('%', '%%') + '"';
 }
+function primarySection(text) {
+  const sections = text?.split(/^\[Desktop Entry\][ \t]*\r?$/m);
+  return sections?.length === 2 ? sections[1].split(/^\[/m)[0] : '';
+}
 function primaryCommand(text) {
-  const section = text?.split(/^\[Desktop Entry\]\s*$/m)[1]?.split(/^\[/m)[0];
+  const section = primarySection(text);
   const lines = section?.split('\n').filter((row) => row.startsWith('Exec='));
   if (lines?.length !== 1) return [];
   // Match whole arguments even when Chrome quotes paths containing spaces.
@@ -107,6 +111,31 @@ function desktop(original, dirs, root, opener) {
     '\n'
   );
 }
+function managedLauncher(current, dest) {
+  const args = primaryCommand(current);
+  if (args.length !== 3 || args[1] !== path.join(dest, 'launch.cjs') || args[2] !== '%U')
+    return false;
+  const section = primarySection(current).split('\n');
+  const markers = section.filter((line) => line.startsWith('X-Excalidraw-Autosave='));
+  if (markers.length) {
+    if (markers.length !== 1 || markers[0] !== 'X-Excalidraw-Autosave=true') return false;
+    const config = readFile(path.join(dest, 'config.json'));
+    const node = config && JSON.parse(config).node;
+    return args[0] === (node || process.execPath);
+  }
+  // The original prototype predates the marker and config.json. Recognize
+  // only its own file layout and Node executable, including /usr/bin/node.
+  if (!path.isAbsolute(args[0]) || fs.existsSync(path.join(dest, 'config.json'))) return false;
+  const legacy = ['page.js', 'launch.cjs', 'controller.cjs', 'recovery.cjs', 'README.txt'];
+  return (
+    section.includes('Actions=Recovery;') &&
+    legacy.every((name) =>
+      fs.lstatSync(path.join(dest, name), { throwIfNoEntry: false })?.isFile(),
+    ) &&
+    fs.existsSync(args[0]) &&
+    fs.realpathSync(args[0]) === fs.realpathSync(process.execPath)
+  );
+}
 function inspect(dirs) {
   const { base, dest, entry, profile, original } = dirs;
   for (const d of [base, dest, profile]) requireDirectory(d);
@@ -114,12 +143,7 @@ function inspect(dirs) {
     stock = readFile(original);
   if (stock !== null && !originalFor(stock, profile))
     throw Error('Unrecognized launcher backup. No changes made.');
-  const args = primaryCommand(current);
-  const managed =
-    stock !== null &&
-    args.length === 3 &&
-    args[1] === path.join(dest, 'launch.cjs') &&
-    args[2] === '%U';
+  const managed = stock !== null && managedLauncher(current, dest);
   if (current !== null && !managed && !originalFor(current, profile))
     throw Error('Another Chrome profile owns ' + entry + '. Its launcher will not be overwritten.');
   if (fs.existsSync(dest) && stock === null)
@@ -209,7 +233,10 @@ function installHelper(dirs, original, config, opener) {
     for (const name of ['LICENSE', 'README.md'])
       fs.copyFileSync(path.join(__dirname, '..', name), path.join(stage, name));
     fs.writeFileSync(path.join(stage, 'original.desktop.bak'), original);
-    fs.writeFileSync(path.join(stage, 'config.json'), JSON.stringify(config, null, 2) + '\n');
+    fs.writeFileSync(
+      path.join(stage, 'config.json'),
+      JSON.stringify({ ...config, node: process.execPath }, null, 2) + '\n',
+    );
     const text = desktop(original, dirs, config.root, opener);
     fs.mkdirSync(config.root, { recursive: true, mode: 0o700 });
     if (fs.existsSync(dest)) fs.renameSync(dest, old);
