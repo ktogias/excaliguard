@@ -1,0 +1,86 @@
+name: Promote verified release
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Prepare a draft or explicitly publish the previously verified draft
+        required: true
+        default: prepare
+        type: choice
+        options: [prepare, publish]
+      tag:
+        description: Existing stable tag (vMAJOR.MINOR.PATCH)
+        required: true
+        type: string
+      run_id:
+        description: Successful tag CI run ID retaining the release artifact
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: release-draft
+  cancel-in-progress: false
+jobs:
+  owner-dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require owner and protected main
+        run: |
+          test "$GITHUB_REPOSITORY" = ktogias/excaliguard
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_ACTOR" = ktogias
+          test "$GITHUB_TRIGGERING_ACTOR" = ktogias
+  promote:
+    needs: [owner-dispatch]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release
+    outputs:
+      receipt: ${{ steps.promotion.outputs.receipt }}
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Verify and apply the explicitly approved operation
+        id: promotion
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_OPERATION: ${{ inputs.operation }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_RUN_ID: ${{ inputs.run_id }}
+        run: node scripts/release.cjs "$RELEASE_OPERATION" "$RELEASE_TAG" "$RELEASE_RUN_ID"
+
+  post-publication:
+    if: inputs.operation == 'publish'
+    needs: [promote]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Verify publicly released assets against retained CI bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_RUN_ID: ${{ inputs.run_id }}
+          RELEASE_EXPECTED_RECEIPT: ${{ needs.promote.outputs.receipt }}
+        run: node scripts/release.cjs verify-published "$RELEASE_TAG"

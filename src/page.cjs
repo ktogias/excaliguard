@@ -13,7 +13,8 @@ module.exports = function install(key, binding, lang) {
   delete window[binding];
   const control = (window[key] = {});
   const el = lang === 'el';
-  let tries = 0;
+  let tries = 0,
+    sequence = 0;
   // Only the standalone editor has this component. Never inspect other pages.
   function findEditor() {
     const root =
@@ -39,16 +40,20 @@ module.exports = function install(key, binding, lang) {
     const save = actions?.saveToActiveFile?.perform;
     let active = null,
       manual = 0,
+      generation = 0,
       busy = false,
       paused = false,
-      conflict = false;
+      conflict = false,
+      seenContent = false;
     let submitted = '',
       confirmed = '',
-      saving = '',
       changed = true,
       changedAt = 0;
     let timer,
-      pending = false,
+      pending = 0,
+      sentAt = 0,
+      failures = 0,
+      retryAt = 0,
       issue = false,
       lastCheck = 0,
       missingSince = 0,
@@ -57,6 +62,7 @@ module.exports = function install(key, binding, lang) {
     badge.id = 'excalidraw-local-recovery';
     badge.type = 'button';
     badge.lang = lang;
+    badge.setAttribute('aria-live', 'polite');
     badge.style.cssText =
       'position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:3;max-width:38vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:12px;padding:4px 10px;font:12px/1.35 system-ui,sans-serif;border:1px solid #8884;background:#f9f9fff2;color:#47475b;box-shadow:0 1px 3px #0001';
     document.body.append(badge);
@@ -64,11 +70,10 @@ module.exports = function install(key, binding, lang) {
       const state = api.getAppState();
       badge.hidden =
         (!submitted && !issue && !partial) ||
-        state.zenModeEnabled ||
-        !!document.fullscreenElement ||
         !!app.props.isCollaborating ||
         !!state.viewModeEnabled ||
-        innerWidth < 560;
+        // A failed recovery stays visible even where the normal status is hidden.
+        (!issue && (state.zenModeEnabled || !!document.fullscreenElement || innerWidth < 560));
       function message() {
         if (issue) return el ? 'Σφάλμα ανάκτησης · Ctrl+S' : 'Recovery failed · Ctrl+S';
         if (partial)
@@ -123,21 +128,31 @@ module.exports = function install(key, binding, lang) {
       const { viewBackgroundColor, gridSize, gridStep, gridModeEnabled, lockedMultiSelections } = s;
       return { viewBackgroundColor, gridSize, gridStep, gridModeEnabled, lockedMultiSelections };
     }
-    function revision(els, s) {
+    function revision(els, s, files = api.getFiles()) {
       return JSON.stringify([
         settings(s),
-        els.map((e) => [e.id, e.version, e.versionNonce, e.fileId]),
+        els.map((e) => [
+          e.id,
+          e.version,
+          e.versionNonce,
+          e.fileId,
+          e.fileId ? !!files[e.fileId]?.dataURL : null,
+        ]),
       ]);
     }
     function notice(message) {
       api.setToast?.({ message, duration: 6000 });
     }
     function disarm() {
+      generation++;
       active = null;
       conflict = false;
       paused = false;
     }
-    function capture() {
+    function missingImage(els, files) {
+      return els.some((e) => (e.fileId ? !files[e.fileId]?.dataURL : e.type === 'image'));
+    }
+    function capture(closing = false) {
       if (api.isDestroyed) return;
       clearTimeout(timer);
       timer = null;
@@ -155,77 +170,120 @@ module.exports = function install(key, binding, lang) {
         partial = false;
         missingSince = 0;
         submitted = confirmed = '';
-        if (active?.hadContent) disarm();
+        pending = failures = retryAt = 0;
+        issue = false;
+        // Clearing an observed nonempty scene invalidates an in-flight manual
+        // activation too, even while there is no active file.
+        if (seenContent || active?.hadContent) disarm();
+        seenContent = false;
         status();
         return;
       }
-      const rev = revision(els, s);
-      if (rev !== submitted || partial) {
-        const source = api.getFiles(),
-          files = Object.create(null);
-        let missing = false;
-        for (const e of els) {
-          if (e.fileId) {
-            if (!source[e.fileId]?.dataURL) {
-              missing = true;
-              continue;
-            }
-            files[e.fileId] = source[e.fileId];
-          }
-        }
-        if (missing) {
-          if (!missingSince) missingSince = Date.now();
+      seenContent = true;
+      const source = api.getFiles();
+      const rev = revision(els, s, source);
+      const missing = missingImage(els, source);
+      if (missing) {
+        if (!missingSince) missingSince = Date.now();
+        changed = true;
+        if (!closing && !document.hidden && Date.now() - missingSince < 1800) return;
+      } else missingSince = 0;
+      if (rev !== submitted || missing !== partial) {
+        // Back off after failed writes, but always try once more on hide or close.
+        if (!closing && Date.now() < retryAt) {
           changed = true;
-          if (!document.hidden && Date.now() - missingSince < 1800) return;
-          if (partial && rev === submitted) return;
-        } else missingSince = 0;
+          status();
+          return;
+        }
+        const files = Object.create(null);
+        for (const e of els) {
+          if (e.fileId && source[e.fileId]?.dataURL) files[e.fileId] = source[e.fileId];
+        }
         partial = missing;
         changedAt = Date.now();
         submitted = rev;
+        confirmed = '';
         if (active) active.hadContent = true;
-        transmit(els, s, files, rev);
+        transmit(els, s, files);
       }
       status();
     }
-    function transmit(els, s, files, rev) {
-      if (pending) {
-        changed = true;
-        return;
-      }
-      saving = rev;
-      pending = true;
+    function transmit(els, s, files) {
+      // Images can finish loading without an element version change. Match receipts to
+      // individual transmissions, including a final capture during pagehide.
+      pending = ++sequence;
+      sentAt = Date.now();
       send(
-        JSON.stringify({
-          type: 'excalidraw',
-          version: 2,
-          source: 'https://excalidraw.com',
-          elements: els,
-          appState: settings(s),
-          files,
-        }),
+        pending +
+          '\n' +
+          JSON.stringify({
+            type: 'excalidraw',
+            version: 2,
+            source: 'https://excalidraw.com',
+            elements: els,
+            appState: settings(s),
+            files,
+          }),
       );
     }
-    control.ack = (ok) => {
-      pending = false;
+    control.ack = (ok, receipt) => {
+      if (!pending || receipt !== pending) return;
+      pending = 0;
       issue = !ok;
-      if (ok) confirmed = saving;
-      if (!ok || submitted !== saving) {
+      if (ok && !partial) confirmed = submitted;
+      if (ok) failures = retryAt = 0;
+      else {
         submitted = '';
         changed = true;
+        retryAt = Date.now() + Math.min(15000, 500 * 2 ** Math.min(failures++, 5));
       }
       status();
     };
-    function schedule() {
+    function schedule(elements) {
+      // Observe a clear at event time, even when the next captured scene has
+      // already been redrawn. An explicitly saved empty scene can still arm.
+      const live = (Array.isArray(elements) ? elements : api.getSceneElements()).some((e) => !e.isDeleted);
+      if (!live && (seenContent || active?.hadContent)) disarm();
+      seenContent = live;
       changed = true;
       if (!timer) timer = setTimeout(capture, Math.max(100, 550 - (Date.now() - lastCheck)));
     }
     function finish() {
-      if (!api.isDestroyed) capture();
+      if (!api.isDestroyed) capture(true);
     }
-    const meta = async (h) => {
+    function visibility() {
+      // Hiding may be followed by eviction; becoming visible is a normal
+      // capture and must preserve the missing-image grace period.
+      capture(document.hidden);
+    }
+    const stat = (f) => f.lastModified + '/' + f.size;
+    const meta = async (h) => stat(await h.getFile());
+    // Compare whole elements. Excalidraw clears only this transient field on export.
+    function signature(els, background) {
+      return JSON.stringify([background, els.filter((e) => !e.isDeleted)], (key, value) =>
+        key === 'lastCommittedPoint' ? undefined : value,
+      );
+    }
+    // Take the baseline from a file that contains the elements just saved. Metadata
+    // alone could adopt another program's write as our own and overwrite it later.
+    async function savedMeta(h, expected) {
       const f = await h.getFile();
-      return f.lastModified + '/' + f.size;
-    };
+      try {
+        const { elements, appState } = JSON.parse(await f.text());
+        return signature(elements, appState.viewBackgroundColor) === expected ? stat(f) : null;
+      } catch {
+        return null;
+      }
+    }
+    function conflicted() {
+      disarm();
+      conflict = true;
+      notice(
+        el
+          ? 'Το αρχείο άλλαξε στον δίσκο. Κράτησα αντίγραφο ανάκτησης. Ctrl+Shift+S για νέο αρχείο.'
+          : 'The file changed on disk. A recovery copy was saved. Use Ctrl+Shift+S to save under a new name.',
+      );
+    }
     // Authorize in-place writes only after the editor itself reports a successful explicit save.
     function observe(action) {
       const original = action.perform;
@@ -233,16 +291,28 @@ module.exports = function install(key, binding, lang) {
         manual++;
         try {
           const s = api.getAppState(),
-            els = api.getSceneElements(),
-            rev = revision(els, s);
+            els = api.getSceneElements().filter((e) => !e.isDeleted),
+            rev = revision(els, s),
+            expected = signature(els, s.viewBackgroundColor);
+          // A new explicit save of an empty drawing is allowed to arm it.
+          // Invalidate any earlier authorization before beginning this attempt.
+          if (!els.length && (seenContent || active?.hadContent)) disarm();
+          seenContent = !!els.length;
+          const attempt = ++generation;
           const result = await original.apply(this, args);
           const file = result?.appState?.fileHandle;
-          if (file) {
+          if (file && attempt === generation) {
             const same = active?.file === file && paused;
             disarm();
+            const activation = generation;
             if (file.kind === 'file' && /\.excalidraw$/i.test(file.name) && local(s)) {
               try {
-                const fingerprint = await meta(file);
+                const fingerprint = await savedMeta(file, expected);
+                if (activation !== generation || !local(api.getAppState())) return result;
+                if (!fingerprint) {
+                  conflicted();
+                  return result;
+                }
                 active = { file, fingerprint, rev, hadContent: !!els.length };
                 paused = same;
               } catch {
@@ -310,19 +380,26 @@ module.exports = function install(key, binding, lang) {
           throw Error('permission');
         if ((await meta(a.file)) !== a.fingerprint) {
           if (a === active) {
-            disarm();
-            conflict = true;
-            notice(
-              el
-                ? 'Το αρχείο άλλαξε στον δίσκο. Κράτησα αντίγραφο ανάκτησης. Ctrl+Shift+S για νέο αρχείο.'
-                : 'The file changed on disk. A recovery copy was saved. Use Ctrl+Shift+S to save under a new name.',
-            );
+            conflicted();
           }
           return;
         }
         const s = api.getAppState(),
           els = api.getSceneElements();
-        if (!safeToWrite(a, s) || !els.length || revision(els, s) !== rev) return;
+        if (
+          !safeToWrite(a, s) ||
+          pending ||
+          issue ||
+          partial ||
+          confirmed !== rev ||
+          submitted !== rev ||
+          Date.now() - changedAt < 2000 ||
+          !els.length ||
+          revision(els, s) !== rev ||
+          missingImage(els, api.getFiles())
+        )
+          return;
+        const expected = signature(els, s.viewBackgroundColor);
         const result = await save.call(
           actions.saveToActiveFile,
           api.getSceneElementsIncludingDeleted(),
@@ -331,7 +408,12 @@ module.exports = function install(key, binding, lang) {
           app,
         );
         if (result?.appState?.fileHandle !== a.file) throw Error('save');
-        a.fingerprint = await meta(a.file);
+        const fingerprint = await savedMeta(a.file, expected);
+        if (!fingerprint) {
+          if (a === active) conflicted();
+          return;
+        }
+        a.fingerprint = fingerprint;
         a.rev = rev;
       } catch {
         if (a === active) {
@@ -358,7 +440,7 @@ module.exports = function install(key, binding, lang) {
     window.addEventListener('hashchange', crossTab);
     window.addEventListener('beforeunload', finish);
     window.addEventListener('pagehide', finish);
-    document.addEventListener('visibilitychange', finish);
+    document.addEventListener('visibilitychange', visibility);
     const off = api.onChange(schedule);
     const interval = setInterval(() => {
       if (api.isDestroyed || app.unmounted) {
@@ -370,12 +452,14 @@ module.exports = function install(key, binding, lang) {
         window.removeEventListener('storage', storage);
         window.removeEventListener('beforeunload', finish);
         window.removeEventListener('pagehide', finish);
-        document.removeEventListener('visibilitychange', finish);
+        document.removeEventListener('visibilitychange', visibility);
         tries = 0;
         boot();
         return;
       }
       if (!badge.isConnected) document.body.append(badge);
+      // Without a receipt the outcome is unknown. Report it and submit again.
+      if (pending && Date.now() - sentAt > 30000) control.ack(false, pending);
       if (changed && !timer) capture();
       if (active) void saveNamed();
     }, 500);

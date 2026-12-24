@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { appId } = require('../src/app.cjs');
+const { spawn, spawnSync } = require('node:child_process');
+const { appId, stop } = require('../src/app.cjs');
 const {
   settings,
   inspect,
@@ -71,4 +72,177 @@ test('reject symlinked desktop files and unsafe command paths', (t) => {
   fs.symlinkSync(dirs.entry + '.old', dirs.entry);
   assert.throws(() => inspect(dirs), /regular file/);
   assert.throws(() => desktop(original, dirs, '/tmp/a\nExec=bad', '/bin/xdg-open'), /Unsupported/);
+});
+test('profile ownership checks compare complete desktop arguments and the primary entry', (t) => {
+  const { dirs, original, config } = fixture(t);
+  for (const other of [
+    original.replace(dirs.profile, dirs.profile + ' Other'),
+    original.replace('=Default', '=Other'),
+    original.replace('--app-id=', '--user-data-dir=/other --app-id='),
+  ]) {
+    assert.equal(originalFor(other, dirs.profile), false);
+  }
+  installHelper(dirs, original, config, '/usr/bin/xdg-open');
+  const current = fs.readFileSync(dirs.entry, 'utf8');
+  const extra = current.split('\n').find((line) => line.startsWith('Exec='));
+  fs.writeFileSync(
+    dirs.entry,
+    original.replace(dirs.profile, '/other') + '[Desktop Action Other]\n' + extra,
+  );
+  assert.throws(() => inspect(dirs), /Another Chrome profile/);
+});
+test('a managed entry requires its primary marker, Node and the installed helper path', (t) => {
+  const { dirs, original, config } = fixture(t);
+  installHelper(dirs, original, config, '/usr/bin/xdg-open');
+  const current = fs.readFileSync(dirs.entry, 'utf8');
+  for (const other of [
+    current.replace(process.execPath, '/other/executable'),
+    current.replace('X-Excalidraw-Autosave=true', ''),
+    current.replace('X-Excalidraw-Autosave=true', '') + 'X-Excalidraw-Autosave=true\n',
+    current.replace('launch.cjs', 'other.cjs'),
+  ]) {
+    fs.writeFileSync(dirs.entry, other);
+    assert.throws(() => inspect(dirs), /Another Chrome profile/);
+    assert.equal(fs.readFileSync(dirs.entry, 'utf8'), other);
+  }
+});
+test('recognize the original markerless prototype only with matching files', (t) => {
+  const { dirs, original, config } = fixture(t);
+  fs.mkdirSync(dirs.dest);
+  fs.writeFileSync(dirs.original, original);
+  const legacy = desktop(original, dirs, config.root, '/usr/bin/xdg-open').replace(
+    'X-Excalidraw-Autosave=true\n',
+    '',
+  );
+  fs.writeFileSync(dirs.entry, legacy);
+  assert.throws(() => inspect(dirs), /Another Chrome profile/);
+  for (const name of ['page.js', 'launch.cjs', 'controller.cjs', 'recovery.cjs', 'README.txt'])
+    fs.writeFileSync(path.join(dirs.dest, name), '');
+  assert.equal(inspect(dirs).managed, true);
+  for (const oldNode of ['/usr/bin/node', '/opt/node-v22', '/opt/nodejs-22.1.0']) {
+    fs.writeFileSync(dirs.entry, legacy.replace(process.execPath, oldNode));
+    assert.equal(inspect(dirs).managed, true);
+  }
+  fs.writeFileSync(dirs.entry, legacy.replace(process.execPath, '/other/executable'));
+  assert.throws(() => inspect(dirs), /Another Chrome profile/);
+});
+
+test('marked older installations remain upgradeable and removable after Node moves', (t) => {
+  const { dirs, original, config } = fixture(t);
+  const oldNode = path.join(dirs.home, 'old Node', 'bin', 'node-v22');
+  const configFile = path.join(dirs.dest, 'config.json');
+  for (const operation of ['upgrade', 'uninstall']) {
+    installHelper(dirs, original, config, '/usr/bin/xdg-open');
+    fs.writeFileSync(configFile, JSON.stringify(config));
+    const legacy = fs.readFileSync(dirs.entry, 'utf8').replace(process.execPath, oldNode);
+    fs.writeFileSync(dirs.entry, legacy);
+    assert.ok(!fs.existsSync(oldNode));
+    assert.equal(inspect(dirs).managed, true);
+    for (const other of [
+      legacy.replace(oldNode, 'node'),
+      legacy.replace(oldNode, '/other/executable'),
+      legacy.replace('launch.cjs', 'other.cjs'),
+      legacy.replace('X-Excalidraw-Autosave=true', ''),
+    ]) {
+      fs.writeFileSync(dirs.entry, other);
+      assert.throws(() => inspect(dirs), /Another Chrome profile/);
+      assert.equal(fs.readFileSync(dirs.entry, 'utf8'), other);
+    }
+    fs.writeFileSync(dirs.entry, legacy);
+    const helper = path.join(dirs.dest, 'page.cjs');
+    fs.renameSync(helper, helper + '.old');
+    assert.throws(() => inspect(dirs), /Another Chrome profile/);
+    fs.renameSync(helper + '.old', helper);
+    if (operation === 'upgrade') {
+      installHelper(dirs, inspect(dirs).stock, config, '/usr/bin/xdg-open');
+      assert.equal(JSON.parse(fs.readFileSync(configFile, 'utf8')).node, process.execPath);
+      assert.equal(inspect(dirs).managed, true);
+    } else {
+      uninstall(dirs, inspect(dirs));
+      assert.equal(fs.readFileSync(dirs.entry, 'utf8'), original);
+    }
+  }
+});
+test('malformed or invalid managed configuration fails closed with a specific diagnostic', (t) => {
+  const { dirs, original, config } = fixture(t);
+  installHelper(dirs, original, config, '/usr/bin/xdg-open');
+  const configFile = path.join(dirs.dest, 'config.json');
+  const current = fs.readFileSync(dirs.entry, 'utf8');
+  for (const invalid of [
+    '{', 'null', '[]', '{}',
+    JSON.stringify({ ...config, node: '' }),
+    JSON.stringify({ ...config, root: 'relative/path' }),
+  ]) {
+    fs.writeFileSync(configFile, invalid);
+    assert.throws(() => inspect(dirs), /Invalid helper config\.json/);
+    assert.equal(fs.readFileSync(dirs.entry, 'utf8'), current);
+    assert.equal(fs.readFileSync(configFile, 'utf8'), invalid);
+    assert.equal(fs.readFileSync(dirs.original, 'utf8'), original);
+  }
+  fs.rmSync(configFile);
+  assert.throws(() => inspect(dirs), /Missing helper config\.json/);
+  assert.equal(fs.readFileSync(dirs.entry, 'utf8'), current);
+});
+
+test('a stale Chrome socket blocks only while its recorded process may be running', (t) => {
+  const { dirs } = fixture(t);
+  const lock = path.join(dirs.profile, 'SingletonLock');
+  fs.writeFileSync(path.join(dirs.profile, 'SingletonSocket'), '');
+  const gone = spawnSync(process.execPath, ['-e', '']).pid;
+  for (const [target, blocked] of [
+    [os.hostname() + '-' + process.pid, true],
+    ['another-host-' + gone, true],
+    [os.hostname() + '-unknown', true],
+    [os.hostname() + '-' + gone, false],
+  ]) {
+    fs.rmSync(lock, { force: true });
+    fs.symlinkSync(target, lock);
+    if (blocked) assert.throws(() => inspect(dirs), /Close the dedicated/, target);
+    else assert.equal(inspect(dirs).managed, false);
+  }
+});
+test('uninstall restores the verified launcher despite a damaged configuration', (t) => {
+  for (const damage of [
+    (file) => fs.writeFileSync(file, '{'),
+    (file) => fs.rmSync(file),
+  ]) {
+    const { dirs, original, config } = fixture(t);
+    installHelper(dirs, original, config, '/usr/bin/xdg-open');
+    const current = fs.readFileSync(dirs.entry, 'utf8');
+    damage(path.join(dirs.dest, 'config.json'));
+    assert.throws(() => inspect(dirs), /helper config\.json/);
+    fs.writeFileSync(dirs.entry, current.replace(process.execPath, '/other/executable'));
+    assert.throws(() => inspect(dirs, true), /Another Chrome profile/);
+    fs.writeFileSync(dirs.entry, current);
+    uninstall(dirs, inspect(dirs, true));
+    assert.equal(fs.readFileSync(dirs.entry, 'utf8'), original);
+    assert.ok(!fs.existsSync(dirs.dest));
+    const kept = fs.readdirSync(dirs.base).filter((name) => name.startsWith('.removed-'));
+    assert.equal(kept.length, 1, 'keep damaged configuration for the user');
+  }
+});
+test('only the primary desktop group reaches the managed launcher', (t) => {
+  const { dirs, original, config } = fixture(t);
+  const text = desktop(
+    '#!/usr/bin/env xdg-open\n' + original + '\n[X-Other]\nExec=/other\n',
+    dirs, config.root, '/usr/bin/xdg-open',
+  );
+  assert.ok(text.startsWith('#!/usr/bin/env xdg-open\n[Desktop Entry]\n'));
+  assert.doesNotMatch(text, /X-Other|\/other/);
+  assert.equal(text.match(/^Exec=/gm).length, 2);
+});
+test('settings require an absolute home directory', () => {
+  assert.throws(() => settings({ HOME: 'relative', XDG_DATA_HOME: '/data' }), /HOME must be absolute/);
+});
+test('a browser that ignores termination is killed and releases its pipes', async (t) => {
+  const stdio = ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'];
+  const code = "process.on('SIGTERM', () => {}); require('fs').writeSync(4, 'x'); setInterval(() => {}, 1000)";
+  const child = spawn(process.execPath, ['-e', code], { stdio });
+  t.after(() => child.kill('SIGKILL'));
+  await new Promise((resolve) => child.stdio[4].once('data', resolve));
+  assert.equal(await stop(child, 200), false);
+  assert.equal(child.signalCode, 'SIGKILL');
+  assert.ok(child.stdio[3].destroyed && child.stdio[4].destroyed);
+  const quick = spawn(process.execPath, ['-e', ''], { stdio });
+  assert.equal(await stop(quick), true);
 });

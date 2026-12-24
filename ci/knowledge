@@ -1,0 +1,44 @@
+#!/bin/sh
+set -eu
+cd -- "$(dirname -- "$0")/.."
+if ! test -f .knowledge-kit/tools/cli.py; then
+  echo 'Run git submodule update --init .knowledge-kit first.' >&2
+  exit 2
+fi
+export PYTHONPATH="$PWD/.knowledge-kit"
+export PYTHONDONTWRITEBYTECODE=1
+export KNOWLEDGE_KIT_ROOT="$PWD/.knowledge-kit"
+export KNOWLEDGE_KIT_REVISION
+KNOWLEDGE_KIT_REVISION=$(git -C .knowledge-kit rev-parse HEAD)
+if ! test "$KNOWLEDGE_KIT_REVISION" = "$(git rev-parse :.knowledge-kit)" ||
+   ! git -C .knowledge-kit diff --quiet HEAD --; then
+  echo 'Restore the pinned Gnostoa revision and its tracked files before running project checks.' >&2
+  exit 1
+fi
+# Include ignored files: they can still be imported by Python. Capture the
+# command separately so a failed Git inspection cannot count as a clean tree.
+untracked=$(git -C .knowledge-kit ls-files --others)
+if test -n "$untracked"; then
+  echo 'Remove untracked or ignored files from the pinned Gnostoa checkout before running project checks.' >&2
+  exit 1
+fi
+# Do not let a module in the project working directory shadow the toolkit.
+knowledge_cli() { python3 -P -m tools.cli "$@"; }
+
+case "${1:-check}" in
+  check)
+    knowledge_cli check-runtime --lock .knowledge/kit.lock.yaml
+    knowledge_cli check-change-policy --policy .knowledge/change-control.yaml
+    knowledge_cli check-ci-policy --policy .knowledge/continuous-integration.yaml --verification .knowledge/verification.yaml
+    knowledge_cli validate --profile .knowledge/profile.yaml --bundle knowledge
+    ;;
+  context)
+    knowledge_cli context-pack --profile .knowledge/profile.yaml --bundle knowledge \
+      --seed excaliguard.system.recovery --depth 2 --max-tokens 2200
+    ;;
+  adoption)
+    knowledge_cli adoption-check --execution-route native --seed excaliguard.system.recovery \
+      --depth 2 --max-tokens 2200 --output-dir "${2:?Provide a new directory outside the repository}"
+    ;;
+  *) echo 'usage: ./ci/knowledge [check|context|adoption OUTPUT_DIR]' >&2; exit 2 ;;
+esac

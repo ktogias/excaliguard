@@ -1,0 +1,41 @@
+---
+type: Contract
+title: Recovery and named file writes
+description: The local writer owns snapshot paths. The browser owns selected file handles. In-place saves wait for confirmed recovery, permission, matching file metadata and two seconds of inactivity.
+status: draft
+generated: {by: openai:codex, at: "2026-12-24T10:52:00Z"}
+x-project-knowledge:
+  id: excaliguard.contract.writes
+  owners: ["human:ktogias"]
+  scope: [recovery]
+  relations:
+    - {kind: governed-by, target: /decisions/0003-unnamed-recovery.md}
+    - {kind: governed-by, target: /decisions/0004-named-autosave.md}
+    - {kind: references, target: /sources.md}
+---
+
+# Recovery and named file writes
+
+## Purpose
+
+Recover an editable scene while respecting the user's choice of primary file.
+
+## Boundary
+
+The browser submits JSON scenes to Node over a private pipe. Node chooses the recovery directory and filenames. The primary file stays behind the browser's file permissions.
+
+## Invariants
+
+- Reject empty or invalid recovery scenes. A deliberate clear does not silently erase the last copy.
+- Match each acknowledgment to its transmission. Only a successful receipt for the latest complete snapshot allows an automatic primary write. Refresh recovery as each image becomes available, even when the element version is unchanged. A live image without a file ID or image data makes the copy partial.
+- An editor change event observing a cleared nonempty scene immediately invalidates both active named writes and any pending manual-save activation, before debounced recovery capture. A deliberate new manual save, including to an empty drawing, can arm a new session. Opening a file alone does not arm in-place autosave. A successful manual save to a local `.excalidraw` file is required for the session.
+
+## Operations
+
+Sync a temporary file before replacing the latest snapshot. Rotate the old latest snapshot into the previous slot unless doing so would replace a complete copy with a partial one. If rotation is skipped, temporarily retain the confirmed partial Latest through a synced separate hard link; keep it if the replacement directory sync fails. Until the first complete snapshot, both slots can be partial. A final capture can be sent while another write awaits acknowledgment. Hiding or unloading the page flushes recovery; becoming visible respects the image-loading grace period. Ignore outdated receipts.
+
+After a successful manual save and an idle interval, check the selected handle, permission, scene revision, file size and modification time before invoking the editor's save action. After any save, accept the file as the new baseline only if its elements and canvas color match the saved ones; otherwise report a conflict.
+
+## Failure semantics
+
+A new recovery session commits its directory, snapshot paths and identities together only after creation and root directory sync succeed. A failure leaves earlier session state intact. If rotation or replacement changes the observed files but directory sync fails, the writer reports failure rather than advancing confirmed identities. The next write starts a fresh folder on identity mismatch, preserving the earlier folder, including its last confirmed copy and last complete copy if present. Retry in the same folder while it holds no confirmed copy, and remove a new empty folder if its root sync fails. Back off between failed writes. Treat a missing receipt as a failure. Lost write permission or a metadata mismatch disarms the selected file. Continue independent recovery. The metadata test cannot exclude racing writes. A sudden interruption can lose data newer than the last confirmed snapshot.

@@ -10,10 +10,11 @@ const install = require('../src/page.cjs');
 function editor({ origin = 'https://excalidraw.com', standalone = true, lang = 'en' } = {}) {
   let now = 10000,
     tick;
-  const badge = { style: {}, isConnected: true };
+  const badge = { style: {}, isConnected: true, setAttribute() {} };
   const events = {},
     writes = [],
     copies = [],
+    receipts = [],
     files = {};
   const state = { viewBackgroundColor: '#fff', fileHandle: null };
   const elements = [];
@@ -26,12 +27,14 @@ function editor({ origin = 'https://excalidraw.com', standalone = true, lang = '
       return this.permission;
     },
     async getFile() {
-      return { lastModified: this.modified, size: 10 };
+      const content = this.content;
+      return { lastModified: this.modified, size: 10, text: async () => content };
     },
   };
   const save = {
     async perform(list, s) {
       writes.push(list.length);
+      file.content = JSON.stringify({ elements: list, appState: { viewBackgroundColor: s.viewBackgroundColor } });
       file.modified++;
       return { appState: { fileHandle: file } };
     },
@@ -46,7 +49,7 @@ function editor({ origin = 'https://excalidraw.com', standalone = true, lang = '
       getSceneElementsIncludingDeleted: () => elements,
       getAppState: () => state,
       getFiles: () => files,
-      onChange: () => () => {},
+      onChange: (fn) => { events.change = fn; return () => {}; },
     },
   };
   const root = { __reactFiber$fixture: { stateNode: app } };
@@ -55,7 +58,9 @@ function editor({ origin = 'https://excalidraw.com', standalone = true, lang = '
     querySelector: () => root,
     createElement: () => badge,
     body: { append() {} },
-    addEventListener() {},
+    addEventListener(name, fn) {
+      events[name] = fn;
+    },
   };
   const ctx = {
     document: doc,
@@ -74,7 +79,9 @@ function editor({ origin = 'https://excalidraw.com', standalone = true, lang = '
       events[name] = fn;
     },
     send(data) {
-      copies.push(JSON.parse(data));
+      const split = data.indexOf('\n');
+      receipts.push(Number(data.slice(0, split)));
+      copies.push(JSON.parse(data.slice(split + 1)));
     },
   };
   ctx.top = ctx.self = ctx.window = ctx;
@@ -83,7 +90,9 @@ function editor({ origin = 'https://excalidraw.com', standalone = true, lang = '
     ctx,
   );
   return {
+    ctx,
     state,
+    doc,
     app,
     enabled,
     copies,
@@ -93,10 +102,13 @@ function editor({ origin = 'https://excalidraw.com', standalone = true, lang = '
     files,
     badge,
     events,
+    ack(index, ok = true) {
+      ctx.control.ack(ok, receipts[index]);
+    },
     capture(ok = true) {
       const count = copies.length;
       events.pagehide();
-      if (copies.length > count) ctx.control.ack(ok);
+      if (copies.length > count) this.ack(count, ok);
     },
     draw(ok = true) {
       elements.push({ type: 'rectangle', id: String(elements.length), version: 1 });
@@ -195,4 +207,289 @@ test('only images referenced by the live scene enter the recovery copy', () => {
   e.elements.push({ id: 'i', type: 'image', fileId: 'image', version: 1 });
   e.capture();
   assert.deepEqual(e.copies[0].files, { image: e.files.image });
+});
+test('a late partial receipt cannot authorize a named save of the complete revision', async () => {
+  const e = editor();
+  e.draw();
+  await e.manual();
+  e.elements.push({ id: 'i', type: 'image', fileId: 'image', version: 1 });
+  e.events.pagehide();
+  await e.advance(1900);
+  assert.deepEqual(e.copies[1].files, {});
+  e.files.image = { dataURL: 'data:image/png;base64,AA==' };
+  e.events.pagehide();
+  e.ack(1);
+  await e.advance(3000);
+  assert.deepEqual(e.writes, [1]);
+  assert.deepEqual(e.copies[2].files, e.files);
+  e.ack(2);
+  await e.advance(3000);
+  assert.deepEqual(e.writes, [1, 2]);
+});
+test('window close submits the final edit even before the prior receipt arrives', () => {
+  const e = editor();
+  e.elements.push({ id: 'a', type: 'rectangle', version: 1 });
+  e.events.beforeunload();
+  e.elements[0].version++;
+  e.events.pagehide();
+  assert.equal(e.copies.length, 2);
+  assert.equal(e.copies[1].elements[0].version, 2);
+  e.ack(1);
+  e.ack(0, false);
+  assert.equal(e.badge.textContent, 'Recovery copy ✓');
+});
+test('a failed complete write cannot inherit a prior success for the same revision', async () => {
+  const e = editor();
+  e.draw();
+  await e.manual();
+  e.draw();
+  e.draw();
+  e.elements.pop();
+  e.capture(false);
+  assert.match(e.badge.textContent, /failed/);
+  assert.equal(e.badge.disabled, false);
+  await e.advance(3000);
+  assert.deepEqual(e.writes, [1]);
+  assert.equal(e.copies.at(-1).elements.length, 2);
+  e.ack(e.copies.length - 1);
+  await e.advance(3000);
+  assert.deepEqual(e.writes, [1, 2]);
+});
+test('a cross-tab change during a manual save prevents rearming after metadata arrives', async () => {
+  const e = editor();
+  e.draw();
+  const original = e.file.getFile;
+  e.file.getFile = async () => {
+    e.file.getFile = original;
+    e.events.storage({ key: 'excalidraw' });
+    return original.call(e.file);
+  };
+  await e.manual();
+  e.draw();
+  await e.advance(3100);
+  assert.deepEqual(e.writes, [1]);
+  assert.equal(e.copies.length, 2);
+});
+test('a newly loaded image reaches disk even when a second image is still missing', async () => {
+  const e = editor();
+  e.draw();
+  await e.manual();
+  for (const id of ['one', 'two']) {
+    e.elements.push({ id, type: 'image', fileId: id, version: 1 });
+  }
+  e.capture();
+  assert.deepEqual(e.copies[1].files, {});
+  e.files.one = { dataURL: 'data:image/png;base64,AA==' };
+  e.capture();
+  assert.deepEqual(e.copies[2]?.files, e.files);
+  e.capture();
+  assert.equal(e.copies.length, 3);
+  assert.match(e.badge.textContent, /Partial/);
+  await e.advance(3100);
+  assert.deepEqual(e.writes, [1]);
+  e.files.two = { dataURL: 'data:image/png;base64,Ag==' };
+  e.capture();
+  assert.deepEqual(e.copies[3].files, e.files);
+  await e.advance(3100);
+  assert.deepEqual(e.writes, [1, 3]);
+});
+test('a pending image without a file ID cannot enable a named write', async () => {
+  const e = editor();
+  e.draw();
+  await e.manual();
+  e.elements.push({ id: 'i', type: 'image', fileId: null, version: 1 });
+  e.capture();
+  await e.advance(3100);
+  assert.deepEqual(e.writes, [1]);
+  assert.match(e.badge.textContent, /Partial/);
+});
+
+test('becoming visible waits for missing images; hiding still flushes the latest edit', () => {
+  const e = editor();
+  e.draw();
+  e.doc.hidden = true;
+  e.events.visibilitychange();
+  e.elements.push({ id: 'i', type: 'image', fileId: 'image', version: 1 });
+  e.doc.hidden = false;
+  e.events.visibilitychange();
+  assert.equal(e.copies.length, 1, 'visible page keeps the image-loading grace period');
+  e.files.image = { dataURL: 'data:image/png;base64,AA==' };
+  e.events.visibilitychange();
+  assert.equal(e.copies.length, 2);
+  assert.deepEqual(e.copies[1].files, e.files);
+  e.elements.push({ id: 'j', type: 'image', fileId: 'other', version: 1 });
+  e.doc.hidden = true;
+  e.events.visibilitychange();
+  assert.equal(e.copies.length, 3, 'hidden page flushes despite the missing image');
+  assert.equal(e.copies[2].elements.length, 3);
+});
+
+test('clear and redraw before pending manual metadata completes cannot rearm the old file', async () => {
+  const e = editor();
+  e.draw();
+  e.draw();
+  const original = e.file.getFile;
+  let release, reached;
+  const waiting = new Promise((resolve) => { reached = resolve; });
+  e.file.getFile = async () => {
+    e.file.getFile = original;
+    await new Promise((resolve) => { release = resolve; reached(); });
+    return original.call(e.file);
+  };
+  const saving = e.manual();
+  await waiting;
+  e.elements.length = 0;
+  e.capture();
+  e.elements.push({ type: 'rectangle', id: 'replacement', version: 1 });
+  e.capture();
+  release();
+  await saving;
+  await e.advance(3100);
+  assert.deepEqual(e.writes, [2], 'clear must cancel the pending activation, not just active writes');
+  assert.equal(e.copies.at(-1).elements[0].id, 'replacement');
+  await e.manual();
+  e.draw();
+  await e.advance(3100);
+  assert.deepEqual(e.writes, [2, 1, 2], 'new explicit save arms autosave again');
+});
+test('a deliberate first save of an empty drawing can still arm autosave', async () => {
+  const e = editor();
+  const original = e.file.getFile;
+  e.file.getFile = async () => {
+    e.file.getFile = original;
+    e.capture();
+    return original.call(e.file);
+  };
+  await e.manual();
+  e.draw();
+  await e.advance(3100);
+  assert.deepEqual(e.writes, [0, 1]);
+});
+
+test('explicit empty save after clear still arms the new drawing, not a stale attempt', async () => {
+  const e = editor();
+  e.draw();
+  await e.manual();
+  e.elements.length = 0;
+  // Do not wait for a separate scheduled capture before the new explicit save.
+  await e.manual();
+  e.elements.push({ type: 'rectangle', id: 'new', version: 1 });
+  e.capture();
+  await e.advance(3100);
+  assert.deepEqual(e.writes, [1, 0, 1]);
+});
+
+test('clear and redraw change events within one capture interval invalidate pending and active writes', async () => {
+  for (const pending of [true, false]) {
+    const e = editor();
+    e.draw(); e.draw();
+    let release, reached, saving;
+    if (pending) {
+      const original = e.file.getFile;
+      const waiting = new Promise((resolve) => { reached = resolve; });
+      e.file.getFile = async () => {
+        e.file.getFile = original;
+        await new Promise((resolve) => { release = resolve; reached(); });
+        return original.call(e.file);
+      };
+      saving = e.manual();
+      await waiting;
+    } else await e.manual();
+    e.elements.length = 0;
+    e.events.change();
+    e.elements.push({ type: 'rectangle', id: 'replacement', version: 1 });
+    e.events.change();
+    if (pending) { release(); await saving; }
+    else e.capture();
+    await e.advance(3100);
+    assert.deepEqual(e.writes, [2], 'clear must invalidate before debounced capture');
+    await e.manual();
+    e.draw();
+    await e.advance(3100);
+    assert.deepEqual(e.writes, [2, 1, 2]);
+  }
+});
+
+test('failed writes back off, and closing still submits immediately', async () => {
+  const e = editor();
+  e.draw(false);
+  const start = e.copies.length;
+  for (let i = 0; i < 120; i++) {
+    const count = e.copies.length;
+    await e.advance(500);
+    if (e.copies.length > count) e.ack(e.copies.length - 1, false);
+  }
+  const retries = e.copies.length - start;
+  assert.ok(retries >= 5 && retries <= 10, 'one minute of failures made ' + retries + ' retries');
+  const count = e.copies.length;
+  e.capture();
+  assert.equal(e.copies.length, count + 1);
+  assert.equal(e.badge.textContent, 'Recovery copy ✓');
+  e.draw();
+  assert.equal(e.badge.textContent, 'Recovery copy ✓');
+});
+test('a missing receipt is reported and the scene is submitted again', async () => {
+  const e = editor();
+  e.elements.push({ id: 'a', type: 'rectangle', version: 1 });
+  e.events.pagehide();
+  await e.advance(29000);
+  assert.equal(e.copies.length, 1);
+  await e.advance(1500);
+  assert.match(e.badge.textContent, /failed/);
+  await e.advance(1000);
+  assert.equal(e.copies.length, 2);
+  e.ack(0);
+  assert.match(e.badge.textContent, /failed/, 'the abandoned receipt stays invalid');
+  e.ack(1);
+  assert.equal(e.badge.textContent, 'Recovery copy ✓');
+});
+test('a recovery failure stays visible in zen mode and clears with the canvas', () => {
+  const e = editor();
+  e.state.zenModeEnabled = true;
+  e.draw();
+  assert.equal(e.badge.hidden, true);
+  e.draw(false);
+  assert.equal(e.badge.hidden, false);
+  e.elements.length = 0;
+  e.capture();
+  assert.equal(e.badge.hidden, true);
+});
+test('another program writing right after a save is a conflict, not a new baseline', async () => {
+  const theirs = (change) => (content) => {
+    const doc = JSON.parse(content);
+    change(doc);
+    return JSON.stringify(doc);
+  };
+  for (const [manual, edit] of [true, false].flatMap((manual) => [
+    [manual, theirs((doc) => { doc.elements[0].id = 'theirs'; })],
+    // The same IDs and versions do not make the content ours.
+    [manual, theirs((doc) => { doc.elements[0].width = 99; })],
+    [manual, theirs((doc) => { doc.appState.viewBackgroundColor = '#000'; })],
+    [manual, () => '{'],
+  ])) {
+    const e = editor();
+    e.draw();
+    if (!manual) {
+      await e.manual();
+      e.draw();
+    }
+    const original = e.file.getFile;
+    let reads = 0, external;
+    e.file.getFile = async function () {
+      // An automatic save reads metadata once before writing.
+      if (++reads === (manual ? 1 : 2)) {
+        this.modified++;
+        this.content = external = edit(this.content);
+      }
+      return original.call(this);
+    };
+    if (manual) await e.manual();
+    else await e.advance(2100);
+    const count = e.writes.length;
+    assert.match(e.badge.textContent, /File changed/);
+    e.draw();
+    await e.advance(3100);
+    assert.equal(e.writes.length, count);
+    assert.equal(e.file.content, external);
+  }
 });
