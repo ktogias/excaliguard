@@ -69,7 +69,7 @@ jobs:
           curl -fsSL "$base/install.sh" | cmp - dist/install.sh
           curl -fsSL "$base/SHA256SUMS" | cmp - dist/SHA256SUMS
   merge-candidate:
-    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+    if: always()
     needs: [policy, fast, regression]
     runs-on: ubuntu-latest
     timeout-minutes: 2

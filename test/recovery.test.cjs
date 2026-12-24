@@ -78,6 +78,3 @@ test('a failed replacement keeps the complete last drawing', (t) => {
   assert.equal(read(r.latest), scene('a'));
   assert.ok(fs.readdirSync(r.directory).every((n) => n.endsWith('.excalidraw')));
 });
-
-// Temporary negative control for the first protected candidate.
-test("adoption pilot must block a bad candidate", () => assert.fail("intentional CI gate probe"));
