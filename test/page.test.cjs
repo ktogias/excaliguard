@@ -34,7 +34,7 @@ function editor({ origin = 'https://excalidraw.com', standalone = true, lang = '
   const save = {
     async perform(list, s) {
       writes.push(list.length);
-      file.content = JSON.stringify({ elements: list });
+      file.content = JSON.stringify({ elements: list, appState: { viewBackgroundColor: s.viewBackgroundColor } });
       file.modified++;
       return { appState: { fileHandle: file } };
     },
@@ -455,8 +455,18 @@ test('a recovery failure stays visible in zen mode and clears with the canvas', 
   assert.equal(e.badge.hidden, true);
 });
 test('another program writing right after a save is a conflict, not a new baseline', async () => {
-  const external = JSON.stringify({ elements: [{ id: 'theirs', type: 'rectangle', version: 1 }] });
-  for (const manual of [true, false]) {
+  const theirs = (change) => (content) => {
+    const doc = JSON.parse(content);
+    change(doc);
+    return JSON.stringify(doc);
+  };
+  for (const [manual, edit] of [true, false].flatMap((manual) => [
+    [manual, theirs((doc) => { doc.elements[0].id = 'theirs'; })],
+    // The same IDs and versions do not make the content ours.
+    [manual, theirs((doc) => { doc.elements[0].width = 99; })],
+    [manual, theirs((doc) => { doc.appState.viewBackgroundColor = '#000'; })],
+    [manual, () => '{'],
+  ])) {
     const e = editor();
     e.draw();
     if (!manual) {
@@ -464,12 +474,12 @@ test('another program writing right after a save is a conflict, not a new baseli
       e.draw();
     }
     const original = e.file.getFile;
-    let reads = 0;
+    let reads = 0, external;
     e.file.getFile = async function () {
       // An automatic save reads metadata once before writing.
       if (++reads === (manual ? 1 : 2)) {
         this.modified++;
-        this.content = external;
+        this.content = external = edit(this.content);
       }
       return original.call(this);
     };

@@ -258,22 +258,22 @@ module.exports = function install(key, binding, lang) {
     }
     const stat = (f) => f.lastModified + '/' + f.size;
     const meta = async (h) => stat(await h.getFile());
-    function signature(els) {
-      return JSON.stringify(
-        els.filter((e) => !e.isDeleted).map((e) => [e.id, e.version, e.versionNonce]),
+    // Compare whole elements. Excalidraw clears only this transient field on export.
+    function signature(els, background) {
+      return JSON.stringify([background, els.filter((e) => !e.isDeleted)], (key, value) =>
+        key === 'lastCommittedPoint' ? undefined : value,
       );
     }
     // Take the baseline from a file that contains the elements just saved. Metadata
     // alone could adopt another program's write as our own and overwrite it later.
     async function savedMeta(h, expected) {
       const f = await h.getFile();
-      let elements;
       try {
-        elements = JSON.parse(await f.text()).elements;
+        const { elements, appState } = JSON.parse(await f.text());
+        return signature(elements, appState.viewBackgroundColor) === expected ? stat(f) : null;
       } catch {
         return null;
       }
-      return Array.isArray(elements) && signature(elements) === expected ? stat(f) : null;
     }
     function conflicted() {
       disarm();
@@ -293,7 +293,7 @@ module.exports = function install(key, binding, lang) {
           const s = api.getAppState(),
             els = api.getSceneElements().filter((e) => !e.isDeleted),
             rev = revision(els, s),
-            expected = signature(els);
+            expected = signature(els, s.viewBackgroundColor);
           // A new explicit save of an empty drawing is allowed to arm it.
           // Invalidate any earlier authorization before beginning this attempt.
           if (!els.length && (seenContent || active?.hadContent)) disarm();
@@ -399,7 +399,7 @@ module.exports = function install(key, binding, lang) {
           missingImage(els, api.getFiles())
         )
           return;
-        const expected = signature(els);
+        const expected = signature(els, s.viewBackgroundColor);
         const result = await save.call(
           actions.saveToActiveFile,
           api.getSceneElementsIncludingDeleted(),

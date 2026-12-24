@@ -26,7 +26,7 @@ function identity(p) {
   }
 }
 
-// Bound one snapshot before parsing it. Excalidraw limits each image to a few MB.
+// Bound one snapshot (UTF-16 code units) before parsing it. Excalidraw limits each image to a few MB.
 const maxScene = 256 * 1024 * 1024;
 
 // The browser supplies drawing data only. All paths are generated locally.

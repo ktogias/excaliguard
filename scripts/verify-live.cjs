@@ -88,8 +88,8 @@ async function run(clearRace = false) {
       }
       await pause(150);
     }
-    async function rectangle(x) {
-      await key('r');
+    async function rectangle(x, tool = 'r') {
+      await key(tool);
       for (const [type, dx, dy, buttons] of [
         ['mousePressed', 0, 0, 1],
         ['mouseMoved', 75, 110, 1],
@@ -183,24 +183,40 @@ async function run(clearRace = false) {
     await rectangle(680);
     await eventually(async () => (await counts())[1] === 4);
     assert.deepEqual(await counts(), [3, 4]);
+    // The file must still match after Excalidraw serializes other element types.
+    await rectangle(780, 'a');
+    await rectangle(880, 'p');
+    await key('t');
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await call('Input.dispatchMouseEvent', { type, x: 640, y: 540, button: 'left', clickCount: 1 }, sid);
+    await pause(200);
+    await call('Input.insertText', { text: 'Text' }, sid);
+    for (const type of ['rawKeyDown', 'keyUp'])
+      await call('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, sid);
+    await eventually(async () => (await counts())[1] === 7);
+    await eventually(() =>
+      evaluate(
+        () => document.getElementById('excalidraw-local-recovery').textContent === 'Autosave ✓',
+      ),
+    );
     console.log('Ctrl+S, in-place autosave and Save As passed.');
     await evaluate(async () => {
       const writable = await window.testHandles[1].createWritable();
       await writable.write(JSON.stringify({ elements: [] }));
       await writable.close();
     });
-    await rectangle(780);
+    await rectangle(980);
     await eventually(() =>
       evaluate(() =>
         document.getElementById('excalidraw-local-recovery').textContent.includes('File changed'),
       ),
     );
     assert.deepEqual(await counts(), [3, 0]);
-    assert.equal(count(recovery.latest), 5);
-    assert.equal(count(recovery.previous), 4);
+    assert.equal(count(recovery.latest), 8);
+    assert.equal(count(recovery.previous), 7);
     await call('Target.closeTarget', { targetId: sessions.get(sid) });
     await pause(500);
-    assert.equal(count(recovery.latest), 5);
+    assert.equal(count(recovery.latest), 8);
     assert.deepEqual(errors, []);
     console.log('External edit preserved. Recovery files survived window close.');
   } finally {
