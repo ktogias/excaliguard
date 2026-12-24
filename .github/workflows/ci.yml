@@ -1,12 +1,47 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: ['**']
+    tags: ['v*']
   pull_request:
+  merge_group:
+  release:
+    types: [published]
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch' && github.ref_name != 'main') }}
 jobs:
-  test:
+  policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - name: Validate Gnostoa lock, policies, concepts and context
+        run: |
+          python3 -m venv "$RUNNER_TEMP/knowledge"
+          . "$RUNNER_TEMP/knowledge/bin/activate"
+          python -m pip install --only-binary=:all: --require-hashes -r .knowledge-kit/requirements/runtime.lock
+          ./ci/knowledge check
+          ./ci/knowledge context > "$RUNNER_TEMP/context.md"
+          ./ci/knowledge context | cmp - "$RUNNER_TEMP/context.md"
+  fast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: ./ci/verify fast
+  regression:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:
@@ -19,14 +54,32 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
-      - name: Run offline tests
-        run: node --test
-      - name: Verify the single-file installer
+          package-manager-cache: false
+      - run: ./ci/verify regression
+      - run: ./ci/verify integration
+      - run: ./ci/verify smoke
+      - run: shellcheck install.sh dist/install.sh ci/knowledge
+      - name: Check release reproducibility
+        if: github.ref_type == 'tag'
+        run: ./ci/verify release
+      - name: Compare published bytes with the tested installer
+        if: github.event_name == 'release'
         run: |
-          node scripts/bundle.cjs
-          sh -n install.sh
-          sh -n dist/install.sh
-          shellcheck install.sh dist/install.sh
-          cd dist
-          sha256sum --check SHA256SUMS
-          ./install.sh --help
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
+          curl -fsSL "$base/install.sh" | cmp - dist/install.sh
+          curl -fsSL "$base/SHA256SUMS" | cmp - dist/SHA256SUMS
+  merge-candidate:
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+    needs: [policy, fast, regression]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require every suite on the candidate
+        env:
+          POLICY: ${{ needs.policy.result }}
+          FAST: ${{ needs.fast.result }}
+          REGRESSION: ${{ needs.regression.result }}
+        run: |
+          test "$POLICY" = success
+          test "$FAST" = success
+          test "$REGRESSION" = success

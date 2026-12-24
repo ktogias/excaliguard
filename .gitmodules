@@ -1,0 +1,3 @@
+[submodule ".knowledge-kit"]
+	path = .knowledge-kit
+	url = https://github.com/ktogias/gnostoa.git

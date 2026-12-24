@@ -1,0 +1,94 @@
+#!/usr/bin/env node
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { createHash, randomUUID } = require('node:crypto');
+const suite = process.argv[2];
+process.chdir(path.join(__dirname, '..'));
+function run(exe, args) {
+  const child = spawnSync(exe, args, { stdio: 'inherit' });
+  if (child.error) throw child.error;
+  if (child.status !== 0) process.exit(child.status ?? 1);
+}
+function sha256(file) {
+  return 'sha256:' + createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+}
+function reportRuntime() {
+  const file = process.env.GNOSTOA_ADOPTION_OBSERVATION_PATH;
+  const binding = process.env.GNOSTOA_ADOPTION_INVOCATION_BINDING;
+  if (!file && !binding) return;
+  if (!binding || !file || !path.isAbsolute(file)) throw Error('Incomplete observation request');
+  const lock = 'package-lock.json';
+  const observation = {
+    schema: 'gnostoa-project-runtime-observation/v1',
+    suite,
+    invocation_binding: binding,
+    route_kind: 'native',
+    runtime_identity: [
+      {
+        kind: 'native-executable',
+        role: 'suite-runtime',
+        subject: process.execPath,
+        value: { sha256: sha256(process.execPath), version: process.version },
+        measurement: { method: 'executable-sha256-and-version-v1' },
+      },
+      {
+        kind: 'dependency-lock',
+        role: 'suite-lock',
+        subject: lock,
+        value: { sha256: sha256(lock) },
+        measurement: { method: 'file-sha256-v1' },
+      },
+    ],
+    origin: { kind: 'project-adapter', entry: './ci/verify' },
+  };
+  const temp = path.join(path.dirname(file), '.runtime-' + randomUUID());
+  fs.writeFileSync(temp, JSON.stringify(observation) + '\n', { flag: 'wx', mode: 0o600 });
+  try {
+    fs.linkSync(temp, file);
+  } finally {
+    fs.unlinkSync(temp);
+  }
+}
+
+switch (suite) {
+  case 'fast':
+    run(process.execPath, ['--test', 'test/recovery.test.cjs', 'test/page.test.cjs']);
+    break;
+  case 'regression':
+    run(process.execPath, [
+      '--test',
+      ...fs
+        .readdirSync('test')
+        .filter((f) => f.endsWith('.test.cjs'))
+        .sort()
+        .map((f) => path.join('test', f)),
+    ]);
+    break;
+  case 'integration':
+    run(process.execPath, ['--test', 'test/installer.test.cjs', 'test/controller.test.cjs']);
+    break;
+  case 'smoke':
+  case 'release': {
+    run(process.execPath, ['scripts/bundle.cjs']);
+    const actual = sha256('dist/install.sh').slice(7) + '  install.sh\n';
+    if (fs.readFileSync('dist/SHA256SUMS', 'utf8') !== actual) throw Error('Incorrect checksum');
+    run('sh', ['-n', 'dist/install.sh']);
+    run('sh', ['dist/install.sh', '--help']);
+    if (suite === 'release') {
+      run(process.execPath, ['scripts/bundle.cjs']);
+      if (sha256('dist/install.sh').slice(7) !== actual.slice(0, 64))
+        throw Error('Non-reproducible installer');
+    }
+    break;
+  }
+  case 'extended':
+    console.log('SKIP: extended suite is not declared');
+    break;
+  default:
+    console.error('usage: ./ci/verify {fast|regression|integration|smoke|release|extended}');
+    process.exit(2);
+}
+if (suite === 'fast' || suite === 'regression') reportRuntime();

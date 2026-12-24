@@ -1,0 +1,36 @@
+# Maintainer guide to project knowledge
+
+ExcaliGuard uses [Gnostoa v0.2.0](https://github.com/ktogias/gnostoa/releases/tag/v0.2.0) to track the recovery contract. The first slice answers three questions. What survives a crash before Ctrl+S? When can the helper overwrite a selected file? Which tests exercise these boundaries?
+
+The [project index](../knowledge/index.md) leads to five project-owned Markdown records. The source inventory links behavior to code and tests. Drafts are pending human verification. The [operator guides](troubleshooting.md) remain outside the structured bundle.
+
+## Local verification
+
+Use Python 3.11 or newer with a compatible wheel set, Git and Node.js 22+. From the project root run the following commands. Installation of the application itself requires neither Python nor the submodule.
+
+```sh
+git submodule update --init .knowledge-kit
+python3 -m venv .venv-knowledge
+. .venv-knowledge/bin/activate
+python -m pip install --only-binary=:all: --require-hashes -r .knowledge-kit/requirements/runtime.lock
+./ci/knowledge check
+./ci/knowledge context
+./ci/verify fast
+./ci/verify regression
+./ci/verify integration
+./ci/verify smoke
+```
+
+The native route uses the pinned Python source. The gitlink and [lock](../.knowledge/kit.lock.yaml) bind the documentation and tooling to the same revision, public-surface digest and published OCI identity. The image is recorded for traceability. Native execution makes no claim to have run the image. Gnostoa remains a separate Apache-2.0 dependency. ExcaliGuard and its original project records are MIT licensed.
+
+## Reviewing the pilot
+
+For a staged adoption change, run `./ci/knowledge adoption ../excaliguard-evidence` with a fresh output directory outside this repository. Preserve its printed commitment separately. Keep raw evidence outside the public tree because it can contain local paths and the staged diff. The verification adapter records the Node executable and dependency lock for each requested suite. Gnostoa checks the candidate, policies, deterministic context and project checks. A READY result still needs an accountable owner's decision.
+
+The project chooses a native route with the toolkit policy and no mandatory project image. Fast checks cover the page and writer. Regression runs the complete offline suite. Integration exercises the desktop installer with temporary paths and the browser-controller boundary with test doubles. Smoke builds and inspects the installer. Release checks reproduce and compare its bytes. The browser test is optional because the upstream site can change independently of this repository.
+
+## Working agreement
+
+CI runs on branch pushes, proposed merges, integration and releases. Keep the required policy, fast, regression and merge-candidate checks green. Resolve review threads, record meaningful disagreements and obtain a human decision for semantic changes. The owner is `@ktogias`. Classify proposed changes using the [inherited change policy](../.knowledge/change-control.yaml). Check affected source links and revise the smallest relevant concept. Never promote generated content to stable solely because CI passed.
+
+To update Gnostoa, select a published revision and matching image, verify the release digest and stage the gitlink with its lock. Re-run the adoption check and review the resulting candidate. Keep generated context, Gnostoa's internal knowledge and unrelated project data outside this project.

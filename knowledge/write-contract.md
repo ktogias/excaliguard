@@ -1,0 +1,37 @@
+---
+type: Contract
+title: Recovery and named file writes
+description: The local writer owns snapshot paths. The browser owns selected file handles. In-place saves wait for confirmed recovery, permission, matching file metadata and two seconds of inactivity.
+status: draft
+generated: {by: openai:codex, at: "2026-12-24T10:52:00Z"}
+x-project-knowledge:
+  id: excaliguard.contract.writes
+  owners: ["human:ktogias"]
+  scope: [recovery]
+  relations:
+    - {kind: references, target: /sources.md}
+---
+
+# Recovery and named file writes
+
+## Purpose
+
+Recover an editable scene while respecting the user's choice of primary file.
+
+## Boundary
+
+The browser submits JSON scenes to Node over a private pipe. Node chooses the recovery directory and filenames. The primary file stays behind the browser's file permissions.
+
+## Invariants
+
+- Reject empty or invalid recovery scenes. A deliberate clear does not silently erase the last copy.
+- Acknowledge successful writes only after the writer returns. A missing image makes a copy partial and blocks automatic primary writes.
+- Opening a file alone does not arm in-place autosave. A successful manual save to a local `.excalidraw` file is required for the session.
+
+## Operations
+
+Sync a temporary file before rotating the last full file into the previous slot and renaming the new one. After a successful manual save and an idle interval, check the selected handle, permission, scene revision, file size and modification time before invoking the editor's save action.
+
+## Failure semantics
+
+Lost write permission or a metadata mismatch disarms the selected file. Continue independent recovery. The metadata test cannot exclude racing writes. A sudden interruption can lose data newer than the last confirmed snapshot.

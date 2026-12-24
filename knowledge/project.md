@@ -1,0 +1,20 @@
+---
+type: Project
+title: ExcaliGuard
+description: A per-user Linux installer for the official Excalidraw PWA with local recovery and opt-in writes to a selected file.
+status: draft
+generated: {by: openai:codex, at: "2026-12-24T10:52:00Z"}
+x-project-knowledge:
+  id: excaliguard.project
+  owners: ["human:ktogias"]
+  scope: [excaliguard]
+  relations:
+    - {kind: contains, target: /recovery.md}
+    - {kind: references, target: /sources.md}
+---
+
+# ExcaliGuard
+
+ExcaliGuard installs an isolated Chrome profile and a desktop entry. The runtime starts with that entry. Installation and use require no Gnostoa checkout. Gnostoa is a maintainer dependency.
+
+The first knowledge slice covers [local recovery](recovery.md), including the handoff from an unnamed drawing to a user-selected file. Repository ownership is routed to `@ktogias`. Draft status indicates pending human verification. Read the [source inventory](sources.md) before treating an implementation observation as a new requirement.

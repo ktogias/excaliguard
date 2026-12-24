@@ -1,0 +1,13 @@
+{
+  "name": "excaliguard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Install Excalidraw on Linux with local autosave and crash recovery.",
+  "license": "MIT",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test",
+    "test:live": "node scripts/verify-live.cjs",
+    "bundle": "node scripts/bundle.cjs"
+  }
+}
