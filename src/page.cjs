@@ -228,6 +228,11 @@ module.exports = function install(key, binding, lang) {
     function finish() {
       if (!api.isDestroyed) capture(true);
     }
+    function visibility() {
+      // Hiding may be followed by eviction; becoming visible is a normal
+      // capture and must preserve the missing-image grace period.
+      capture(document.hidden);
+    }
     const meta = async (h) => {
       const f = await h.getFile();
       return f.lastModified + '/' + f.size;
@@ -379,7 +384,7 @@ module.exports = function install(key, binding, lang) {
     window.addEventListener('hashchange', crossTab);
     window.addEventListener('beforeunload', finish);
     window.addEventListener('pagehide', finish);
-    document.addEventListener('visibilitychange', finish);
+    document.addEventListener('visibilitychange', visibility);
     const off = api.onChange(schedule);
     const interval = setInterval(() => {
       if (api.isDestroyed || app.unmounted) {
@@ -391,7 +396,7 @@ module.exports = function install(key, binding, lang) {
         window.removeEventListener('storage', storage);
         window.removeEventListener('beforeunload', finish);
         window.removeEventListener('pagehide', finish);
-        document.removeEventListener('visibilitychange', finish);
+        document.removeEventListener('visibilitychange', visibility);
         tries = 0;
         boot();
         return;

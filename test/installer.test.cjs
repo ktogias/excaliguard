@@ -121,3 +121,60 @@ test('recognize the original markerless prototype only with matching files', (t)
   fs.writeFileSync(dirs.entry, legacy.replace(process.execPath, '/other/executable'));
   assert.throws(() => inspect(dirs), /Another Chrome profile/);
 });
+
+test('marked older installations remain upgradeable and removable after Node moves', (t) => {
+  const { dirs, original, config } = fixture(t);
+  const oldNode = path.join(dirs.home, 'old Node', 'bin', 'node');
+  const configFile = path.join(dirs.dest, 'config.json');
+  for (const operation of ['upgrade', 'uninstall']) {
+    installHelper(dirs, original, config, '/usr/bin/xdg-open');
+    fs.writeFileSync(configFile, JSON.stringify(config));
+    const legacy = fs.readFileSync(dirs.entry, 'utf8').replace(process.execPath, oldNode);
+    fs.writeFileSync(dirs.entry, legacy);
+    assert.ok(!fs.existsSync(oldNode));
+    assert.equal(inspect(dirs).managed, true);
+    for (const other of [
+      legacy.replace(oldNode, 'node'),
+      legacy.replace(oldNode, '/other/executable'),
+      legacy.replace('launch.cjs', 'other.cjs'),
+      legacy.replace('X-Excalidraw-Autosave=true', ''),
+    ]) {
+      fs.writeFileSync(dirs.entry, other);
+      assert.throws(() => inspect(dirs), /Another Chrome profile/);
+      assert.equal(fs.readFileSync(dirs.entry, 'utf8'), other);
+    }
+    fs.writeFileSync(dirs.entry, legacy);
+    const helper = path.join(dirs.dest, 'page.cjs');
+    fs.renameSync(helper, helper + '.old');
+    assert.throws(() => inspect(dirs), /Another Chrome profile/);
+    fs.renameSync(helper + '.old', helper);
+    if (operation === 'upgrade') {
+      installHelper(dirs, inspect(dirs).stock, config, '/usr/bin/xdg-open');
+      assert.equal(JSON.parse(fs.readFileSync(configFile, 'utf8')).node, process.execPath);
+      assert.equal(inspect(dirs).managed, true);
+    } else {
+      uninstall(dirs, inspect(dirs));
+      assert.equal(fs.readFileSync(dirs.entry, 'utf8'), original);
+    }
+  }
+});
+test('malformed or invalid managed configuration fails closed with a specific diagnostic', (t) => {
+  const { dirs, original, config } = fixture(t);
+  installHelper(dirs, original, config, '/usr/bin/xdg-open');
+  const configFile = path.join(dirs.dest, 'config.json');
+  const current = fs.readFileSync(dirs.entry, 'utf8');
+  for (const invalid of [
+    '{', 'null', '[]', '{}',
+    JSON.stringify({ ...config, node: '' }),
+    JSON.stringify({ ...config, root: 'relative/path' }),
+  ]) {
+    fs.writeFileSync(configFile, invalid);
+    assert.throws(() => inspect(dirs), /Invalid helper config\.json/);
+    assert.equal(fs.readFileSync(dirs.entry, 'utf8'), current);
+    assert.equal(fs.readFileSync(configFile, 'utf8'), invalid);
+    assert.equal(fs.readFileSync(dirs.original, 'utf8'), original);
+  }
+  fs.rmSync(configFile);
+  assert.throws(() => inspect(dirs), /Missing helper config\.json/);
+  assert.equal(fs.readFileSync(dirs.entry, 'utf8'), current);
+});

@@ -25,7 +25,13 @@ Ask Chrome to install the official Excalidraw PWA in its own user data directory
 
 ## Consequences
 
-Chrome supplies the editor, icon and file associations. Users need a compatible native Chrome installation. Removing the helper preserves the PWA, its profile and the drawings. Changes in Chrome's launcher format may require an installer update.
+Chrome supplies the editor, icon and file associations. Users need a compatible native Chrome installation. Removing the helper preserves the PWA, its profile and the drawings. Changes in Chrome's launcher format may require an installer update. A marked
+installation records its Node executable in the helper configuration. Older
+marked installations without that field can migrate when the original profile
+backup, launcher marker, exact helper command and installed runtime layout
+match, even if a version-managed Node executable has moved. Invalid or missing
+configuration in a marked installation stops inspection; it does not authorize
+overwriting the launcher.
 
 ## Evidence
 

@@ -56,7 +56,9 @@ function editor({ origin = 'https://excalidraw.com', standalone = true, lang = '
     querySelector: () => root,
     createElement: () => badge,
     body: { append() {} },
-    addEventListener() {},
+    addEventListener(name, fn) {
+      events[name] = fn;
+    },
   };
   const ctx = {
     document: doc,
@@ -87,6 +89,7 @@ function editor({ origin = 'https://excalidraw.com', standalone = true, lang = '
   );
   return {
     state,
+    doc,
     app,
     enabled,
     copies,
@@ -296,4 +299,24 @@ test('a pending image without a file ID cannot enable a named write', async () =
   await e.advance(3100);
   assert.deepEqual(e.writes, [1]);
   assert.match(e.badge.textContent, /Partial/);
+});
+
+test('becoming visible waits for missing images; hiding still flushes the latest edit', () => {
+  const e = editor();
+  e.draw();
+  e.doc.hidden = true;
+  e.events.visibilitychange();
+  e.elements.push({ id: 'i', type: 'image', fileId: 'image', version: 1 });
+  e.doc.hidden = false;
+  e.events.visibilitychange();
+  assert.equal(e.copies.length, 1, 'visible page keeps the image-loading grace period');
+  e.files.image = { dataURL: 'data:image/png;base64,AA==' };
+  e.events.visibilitychange();
+  assert.equal(e.copies.length, 2);
+  assert.deepEqual(e.copies[1].files, e.files);
+  e.elements.push({ id: 'j', type: 'image', fileId: 'other', version: 1 });
+  e.doc.hidden = true;
+  e.events.visibilitychange();
+  assert.equal(e.copies.length, 3, 'hidden page flushes despite the missing image');
+  assert.equal(e.copies[2].elements.length, 3);
 });

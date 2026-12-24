@@ -56,6 +56,26 @@ function readFile(file) {
   if (!st.isFile()) throw Error('Expected a regular file at ' + file);
   return fs.readFileSync(file, 'utf8');
 }
+function readConfig(dest) {
+  const file = path.join(dest, 'config.json');
+  const raw = readFile(file);
+  if (raw === null) return null;
+  let config;
+  try {
+    config = JSON.parse(raw);
+  } catch {
+    // Report the file, never the malformed contents.
+  }
+  if (
+    !config || typeof config !== 'object' || Array.isArray(config) ||
+    typeof config.root !== 'string' || !path.isAbsolute(config.root) ||
+    !['en', 'el'].includes(config.lang) ||
+    typeof config.chrome !== 'string' || !path.isAbsolute(config.chrome) ||
+    (Object.hasOwn(config, 'node') &&
+      (typeof config.node !== 'string' || !path.isAbsolute(config.node)))
+  ) throw Error('Invalid helper config.json at ' + file + '. Repair it before continuing.');
+  return config;
+}
 function requireDirectory(dir) {
   const st = fs.lstatSync(dir, { throwIfNoEntry: false });
   if (st && !st.isDirectory()) throw Error('Expected a directory at ' + dir);
@@ -119,9 +139,20 @@ function managedLauncher(current, dest) {
   const markers = section.filter((line) => line.startsWith('X-Excalidraw-Autosave='));
   if (markers.length) {
     if (markers.length !== 1 || markers[0] !== 'X-Excalidraw-Autosave=true') return false;
-    const config = readFile(path.join(dest, 'config.json'));
-    const node = config && JSON.parse(config).node;
-    return args[0] === (node || process.execPath);
+    const config = readConfig(dest);
+    if (!config) throw Error('Missing helper config.json at ' + dest + '. Repair it before continuing.');
+    if (Object.hasOwn(config, 'node')) return args[0] === config.node;
+    // Marked releases before the Node field recorded the old executable only
+    // in the launcher. It may have been removed during a Node upgrade.
+    // Do not execute it; verify the legacy helper layout and launcher identity.
+    return (
+      path.isAbsolute(args[0]) &&
+      (args[0] === process.execPath || ['node', 'nodejs'].includes(path.basename(args[0]))) &&
+      section.includes('Actions=Recovery;') &&
+      runtime.every((name) =>
+        fs.lstatSync(path.join(dest, name), { throwIfNoEntry: false })?.isFile(),
+      )
+    );
   }
   // The original prototype predates the marker and config.json. Recognize
   // only its own file layout and Node executable, including /usr/bin/node.
@@ -294,8 +325,8 @@ async function main(args) {
   fs.accessSync(chrome, fs.constants.X_OK);
   const opener = command('xdg-open');
   if (!opener) throw Error('Install xdg-utils to get xdg-open.');
-  const existing = readFile(path.join(dirs.dest, 'config.json'));
-  const prefs = existing ? JSON.parse(existing) : {};
+  const existing = readConfig(dirs.dest);
+  const prefs = existing || {};
   const locale = process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || '';
   const prototype = before.managed && !existing && fs.existsSync(path.join(dirs.dest, 'page.js'));
   lang =

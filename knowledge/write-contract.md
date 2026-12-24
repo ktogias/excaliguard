@@ -32,7 +32,7 @@ The browser submits JSON scenes to Node over a private pipe. Node chooses the re
 
 ## Operations
 
-Sync a temporary file before replacing the latest snapshot. Rotate the old latest snapshot into the previous slot unless doing so would replace a complete copy with a partial one. Until the first complete snapshot, both slots can be partial. A final capture can be sent while another write awaits acknowledgment. Ignore outdated receipts.
+Sync a temporary file before replacing the latest snapshot. Rotate the old latest snapshot into the previous slot unless doing so would replace a complete copy with a partial one. Until the first complete snapshot, both slots can be partial. A final capture can be sent while another write awaits acknowledgment. Hiding or unloading the page flushes recovery; becoming visible respects the image-loading grace period. Ignore outdated receipts.
 
 After a successful manual save and an idle interval, check the selected handle, permission, scene revision, file size and modification time before invoking the editor's save action.
 

@@ -20,6 +20,10 @@ If it is still missing, save with Ctrl+S, close the dedicated app and run `./ins
 
 Chrome can use the same desktop filename for different profiles. The installer stops to avoid replacing an unrelated shortcut. Preserve your existing drawings and launcher. Review which installation you want to keep before making any changes. Removing a Chrome profile can permanently erase its browser data.
 
+## Installer reports an invalid or missing helper configuration
+
+The installer leaves the launcher and files untouched if it cannot validate an existing marked helper's `config.json`. Preserve the helper directory, launcher backup, profile and recovery copies. Correct the configuration from a known good backup or ask for help rather than removing the profile. For a recognized older installation that did not record the Node path, upgrading or uninstalling works even if the old version-managed `node` executable is gone.
+
 ## Recovery failed or an image is missing
 
 Manually save with Ctrl+S. Check available disk space and permissions. Recovery needs a local filesystem that supports hard links and directory syncing. An incomplete image may still be loading. Wait for the partial recovery warning to clear before relying on the copy.
