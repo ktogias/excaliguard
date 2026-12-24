@@ -1,0 +1,33 @@
+# Troubleshooting
+
+## Find a drawing after a crash
+
+Open **Excalidraw → Open recovery folder** from the desktop launcher's context menu where supported. The installer prints the same path during setup. Sort folders by date. Check the last session from before the crash, including the preceding folder if you already restarted the editor.
+
+1. Use **Ctrl+O** to open `Latest.excalidraw` or `Previous.excalidraw` in the relevant folder. In Greek the files are `Τελευταίο.excalidraw` and `Προηγούμενο.excalidraw`.
+2. Check that the drawing and its images are complete.
+3. Use **Ctrl+Shift+S** to save your recovered drawing under a new name outside the recovery folder.
+
+If a newer copy is incomplete, check older folders before continuing. A crash can lose changes made since the last confirmed write.
+
+## No status indicator
+
+Draw a shape in the installed app launched from the applications menu. Exit full screen and zen mode, widen the window and leave view-only or live collaboration mode. An empty canvas has no indicator.
+
+If it is still missing, save with Ctrl+S, close the dedicated app and run `./install.sh --check`. Reinstall if a Chrome update replaced the launcher or if the path to Node changed. Check that you are using Google Chrome from a native Linux package. Flatpak and Snap launchers are untested.
+
+## Installer detects another profile
+
+Chrome can use the same desktop filename for different profiles. The installer stops to avoid replacing an unrelated shortcut. Preserve your existing drawings and launcher. Review which installation you want to keep before making any changes. Removing a Chrome profile can permanently erase its browser data.
+
+## Recovery failed or an image is missing
+
+Manually save with Ctrl+S. Check available disk space and permissions. Recovery needs a local filesystem that supports hard links and directory syncing. An incomplete image may still be loading. Wait for the partial recovery warning to clear before relying on the copy.
+
+## The file changed on disk
+
+Use **Ctrl+Shift+S** and save a separate file. Compare the versions before overwriting either one. A detected conflict stops automatic writes to the main file. Recovery continues.
+
+## Restore the standard launcher
+
+Close the app and run `./install.sh --uninstall`. If Node.js is unavailable, the original desktop file is in `excalidraw/autosave/original.desktop.bak` under your XDG data directory. Inspect it before manually restoring the matching Chrome launcher. Keep the profile and recovery folders.

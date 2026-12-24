@@ -1,0 +1,8 @@
+dist/
+node_modules/
+*.excalidraw
+*.desktop
+*.desktop.bak
+chrome/
+*.log
+.env

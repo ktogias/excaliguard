@@ -1,0 +1,74 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { appId } = require('../src/app.cjs');
+const {
+  settings,
+  inspect,
+  desktop,
+  originalFor,
+  installHelper,
+  uninstall,
+} = require('../scripts/install.cjs');
+
+function fixture(t) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'Excalidraw test '));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const dirs = settings({ HOME: home });
+  for (const dir of [dirs.appDir, dirs.profile]) fs.mkdirSync(dir, { recursive: true });
+  const original =
+    '[Desktop Entry]\nType=Application\nName=Excalidraw\nExec=/usr/bin/google-chrome "--user-data-dir=' +
+    dirs.profile +
+    '" --profile-directory=Default --app-id=' +
+    appId +
+    ' %U\nIcon=test\n';
+  fs.writeFileSync(dirs.entry, original);
+  const config = {
+    root: path.join(home, 'Έγγραφα', 'Δοκιμή 100%'),
+    lang: 'el',
+    chrome: '/usr/bin/google-chrome',
+  };
+  return { dirs, original, config };
+}
+test('install, update and uninstall preserve the launcher, profile and recovery data', (t) => {
+  const { dirs, original, config } = fixture(t);
+  assert.equal(inspect(dirs).managed, false);
+  assert.ok(originalFor(original, dirs.profile));
+  for (let i = 0; i < 2; i++) {
+    installHelper(dirs, original, config, '/usr/bin/xdg-open');
+    const state = inspect(dirs);
+    assert.ok(state.managed);
+    assert.equal(state.stock, original);
+    assert.equal(state.current, desktop(original, dirs, config.root, '/usr/bin/xdg-open'));
+    assert.match(state.current, /100%%/);
+  }
+  const userFiles = [path.join(config.root, 'test.excalidraw'), path.join(dirs.profile, 'test')];
+  for (const f of userFiles) fs.writeFileSync(f, 'keep');
+  uninstall(dirs, inspect(dirs));
+  assert.equal(fs.readFileSync(dirs.entry, 'utf8'), original);
+  assert.ok(!fs.existsSync(dirs.dest));
+  for (const f of userFiles) assert.equal(fs.readFileSync(f, 'utf8'), 'keep');
+});
+test('a different Chrome profile or unknown directory is left untouched', (t) => {
+  const { dirs, original } = fixture(t);
+  fs.writeFileSync(dirs.entry, original.replace(dirs.profile, dirs.profile + '-other'));
+  assert.throws(() => inspect(dirs), /Another Chrome profile/);
+  fs.writeFileSync(dirs.entry, original);
+  fs.mkdirSync(dirs.dest);
+  assert.throws(() => inspect(dirs), /Unknown installation/);
+});
+test('an active dedicated browser blocks installation', (t) => {
+  const { dirs } = fixture(t);
+  fs.writeFileSync(path.join(dirs.profile, 'SingletonSocket'), '');
+  assert.throws(() => inspect(dirs), /Close/);
+});
+test('reject symlinked desktop files and unsafe command paths', (t) => {
+  const { dirs, original } = fixture(t);
+  fs.renameSync(dirs.entry, dirs.entry + '.old');
+  fs.symlinkSync(dirs.entry + '.old', dirs.entry);
+  assert.throws(() => inspect(dirs), /regular file/);
+  assert.throws(() => desktop(original, dirs, '/tmp/a\nExec=bad', '/bin/xdg-open'), /Unsupported/);
+});

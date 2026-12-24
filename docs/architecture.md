@@ -1,0 +1,42 @@
+# How it works
+
+## Install and launch
+
+The installer runs as the desktop user. It asks Google Chrome to install the [official Excalidraw PWA](https://excalidraw.com/) in a dedicated user data directory using the [PWA domain](https://chromedevtools.github.io/devtools-protocol/tot/PWA/) of the Chrome DevTools Protocol. The app ID and manifest identity are pinned in `src/app.cjs`. Chrome supplies its own launcher, icon and file associations.
+
+The installer checks that the launcher targets this app and profile. It saves the original desktop entry as `original.desktop.bak`, stages the helper, then replaces the desktop entry with one that starts Node.js. The launcher retains the icon and file associations and adds a shortcut to recovery. Reinstalling refreshes the helper and reuses the saved configuration. Removing the helper restores the original launcher.
+
+All paths below are relative to `$XDG_DATA_HOME`, which defaults to `~/.local/share`.
+
+| Path | Contents |
+| --- | --- |
+| `excalidraw/chrome/` | Dedicated Google Chrome profile, site data and installed PWA |
+| `excalidraw/autosave/` | Runtime scripts, configuration, original launcher, license and README |
+| `applications/chrome-<app-id>-Default.desktop` | Desktop entry used by the applications menu |
+
+## Runtime boundaries
+
+The Node.js launcher starts the dedicated Chrome process with a private DevTools pipe. It opens no TCP port and starts no system service. The helper has access to that browser process. Use this profile exclusively for Excalidraw. Launching the website in a regular browser tab does not activate the helper.
+
+The controller attaches to page targets on `https://excalidraw.com/` and checks the top-level frame, origin and default execution context. The injected function also checks for a standalone window and the editor route. The editor runs the official site's code. Its network access and browser storage continue to work normally. The helper itself has no analytics or upload endpoint.
+
+Recovery messages carry serialized scene data. The local writer chooses every destination name. It rejects malformed and empty scenes and writes only below the configured recovery root. The page never selects an arbitrary path for a recovery copy. Writes to a user-selected primary file go through Excalidraw and the browser's file permissions.
+
+## Recovery
+
+1. The adapter finds the editor through its React component and subscribes to scene changes. It compares element IDs, versions and selected canvas settings to ignore selection and viewport changes.
+2. During editing it checks approximately every half second, with extra checks on visibility changes and window close. It includes live elements and referenced images. It waits briefly for missing images before marking an incomplete snapshot as partial.
+3. The writer creates a timestamped directory. It writes a new temporary file, syncs its contents, hard-links the last complete file into the previous slot and renames the new file into place. It syncs the directory around rotation. New files have mode `0600` and new session directories have mode `0700`.
+4. The status indicator acknowledges the snapshot after the disk write succeeds. A full disk, unsupported filesystem or missing permissions can prevent recovery. Use a local filesystem supporting hard links, atomic rename and directory sync.
+
+An empty canvas never replaces the last nonempty copy. A new editor session, a scene sharing no element IDs with the previous one, or an externally modified recovery file starts a separate directory. This is a heuristic. Multiple views of the same drawing can produce separate folders. Recovery stores editable scenes and images, without the editor's undo history.
+
+## Named files
+
+A successful manual save in this session arms in-place autosave for an `.excalidraw` file. After a confirmed, complete recovery snapshot and two seconds without changes, the helper checks that the file handle is still active, write access is granted and the size and modification time match its last observation. It uses Excalidraw's save action. Pausing this step leaves recovery running.
+
+The metadata check can miss same-size edits with identical timestamps and races with another writer. Avoid concurrent editors on the same file. Collaboration and view-only mode are excluded. The helper disarms named writes on detected file changes, revoked access, cross-tab scene updates and clearing a previously nonempty drawing.
+
+## Compatibility
+
+The Chrome PWA protocol, generated desktop entries, React component structure and Excalidraw save actions can change. If an update breaks integration, use Ctrl+S and follow the [troubleshooting guide](troubleshooting.md). The optional live test exercises this boundary using a disposable profile.

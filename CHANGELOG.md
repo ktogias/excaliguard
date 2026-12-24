@@ -1,0 +1,12 @@
+# Changelog
+
+## 0.1.0 — 2026-12-24
+
+First public release of ExcaliGuard for Linux.
+
+- Install the official Excalidraw PWA in a dedicated Google Chrome profile.
+- Save two rotating recovery copies per session, including edits made before Ctrl+S.
+- Autosave a manually selected file after an editing pause. Pause or resume from the status indicator.
+- Stop in-place writes when the file's metadata changes unexpectedly.
+- Use English or Greek labels and open recovery files from the desktop launcher.
+- Restore the original PWA launcher on uninstall while keeping drawings and recovery files.

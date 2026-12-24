@@ -1,0 +1,386 @@
+module.exports = function install(key, binding, lang) {
+  'use strict';
+  if (
+    self !== top ||
+    location.origin !== 'https://excalidraw.com' ||
+    location.pathname !== '/' ||
+    !matchMedia('(display-mode: standalone)').matches ||
+    typeof window[binding] !== 'function'
+  )
+    return false;
+  if (window[key]) return true;
+  const send = window[binding];
+  delete window[binding];
+  const control = (window[key] = {});
+  const el = lang === 'el';
+  let tries = 0;
+  // Only the standalone editor has this component. Never inspect other pages.
+  function findEditor() {
+    const root =
+      document.querySelector('.excalidraw-container') ||
+      document.querySelector('canvas.interactive');
+    if (!root) return null;
+    const field = Object.keys(root).find((k) => k.startsWith('__reactFiber$'));
+    for (let f = root[field]; f; f = f.return) {
+      const app = f.stateNode;
+      if (app?.api?.getSceneElements && app.api.getAppState && app.api.getFiles && app.api.onChange)
+        return app;
+    }
+  }
+  function boot() {
+    const app = findEditor();
+    if (!app) {
+      if (++tries === 120) send('unavailable');
+      setTimeout(boot, tries < 120 ? 250 : 1500);
+      return;
+    }
+    const api = app.api;
+    const actions = app.actionManager?.actions;
+    const save = actions?.saveToActiveFile?.perform;
+    let active = null,
+      manual = 0,
+      busy = false,
+      paused = false,
+      conflict = false;
+    let submitted = '',
+      confirmed = '',
+      saving = '',
+      changed = true,
+      changedAt = 0;
+    let timer,
+      pending = false,
+      issue = false,
+      lastCheck = 0,
+      missingSince = 0,
+      partial = false;
+    const badge = document.createElement('button');
+    badge.id = 'excalidraw-local-recovery';
+    badge.type = 'button';
+    badge.lang = lang;
+    badge.style.cssText =
+      'position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:3;max-width:38vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:12px;padding:4px 10px;font:12px/1.35 system-ui,sans-serif;border:1px solid #8884;background:#f9f9fff2;color:#47475b;box-shadow:0 1px 3px #0001';
+    document.body.append(badge);
+    function status() {
+      const state = api.getAppState();
+      badge.hidden =
+        (!submitted && !issue && !partial) ||
+        state.zenModeEnabled ||
+        !!document.fullscreenElement ||
+        !!app.props.isCollaborating ||
+        !!state.viewModeEnabled ||
+        innerWidth < 560;
+      function message() {
+        if (issue) return el ? 'Σφάλμα ανάκτησης · Ctrl+S' : 'Recovery failed · Ctrl+S';
+        if (partial)
+          return el ? 'Λείπει εικόνα · Μερική ανάκτηση' : 'Missing image · Partial recovery';
+        if (conflict) return el ? 'Το αρχείο άλλαξε · Ctrl+Shift+S' : 'File changed · Ctrl+Shift+S';
+        if (!confirmed || confirmed !== submitted) return el ? 'Αποθήκευση…' : 'Saving…';
+        if (!active) return el ? 'Αντίγραφο ανάκτησης ✓' : 'Recovery copy ✓';
+        if (paused)
+          return el ? 'Ανάκτηση ✓ · Παύση αυτόματης αποθήκευσης' : 'Recovery ✓ · Autosave paused';
+        if (busy || active.rev !== confirmed)
+          return el ? 'Ανάκτηση ✓ · Αποθήκευση…' : 'Recovery ✓ · Saving…';
+        return el ? 'Αυτόματη αποθήκευση ✓' : 'Autosave ✓';
+      }
+      const text = message();
+      if (badge.textContent !== text) badge.textContent = text;
+      badge.disabled = !active;
+      badge.style.cursor = active ? 'pointer' : 'default';
+      badge.style.color = issue || conflict ? '#9d3203' : '#41415b';
+      badge.title = el
+        ? 'Excalidraw/Ανάκτηση' +
+          (active
+            ? '\n' +
+              active.file.name +
+              ' · Κλικ για ' +
+              (paused ? 'συνέχεια' : 'παύση') +
+              ' αυτόματης αποθήκευσης'
+            : '\nCtrl+S για αποθήκευση σε αρχείο')
+        : 'Excalidraw/Recovery' +
+          (active
+            ? '\n' + active.file.name + ' · Click to ' + (paused ? 'resume' : 'pause') + ' autosave'
+            : '\nCtrl+S to save to a file');
+    }
+    badge.onclick = () => {
+      if (active) {
+        paused = !paused;
+        changedAt = Date.now();
+        status();
+      }
+    };
+    function local(s) {
+      return (
+        !api.isDestroyed &&
+        !s.isLoading &&
+        !s.viewModeEnabled &&
+        !app.props.isCollaborating &&
+        !s.collaborators?.size &&
+        !location.hash.startsWith('#room=') &&
+        location.pathname === '/'
+      );
+    }
+    function settings(s) {
+      const { viewBackgroundColor, gridSize, gridStep, gridModeEnabled, lockedMultiSelections } = s;
+      return { viewBackgroundColor, gridSize, gridStep, gridModeEnabled, lockedMultiSelections };
+    }
+    function revision(els, s) {
+      return JSON.stringify([
+        settings(s),
+        els.map((e) => [e.id, e.version, e.versionNonce, e.fileId]),
+      ]);
+    }
+    function notice(message) {
+      api.setToast?.({ message, duration: 6000 });
+    }
+    function disarm() {
+      active = null;
+      conflict = false;
+      paused = false;
+    }
+    function capture() {
+      if (api.isDestroyed) return;
+      clearTimeout(timer);
+      timer = null;
+      lastCheck = Date.now();
+      changed = false;
+      const s = api.getAppState();
+      if (active && !manual && s.fileHandle !== active.file) disarm();
+      if (!local(s)) {
+        disarm();
+        status();
+        return;
+      }
+      const els = api.getSceneElements().filter((e) => !e.isDeleted);
+      if (!els.length) {
+        partial = false;
+        missingSince = 0;
+        submitted = confirmed = '';
+        if (active?.hadContent) disarm();
+        status();
+        return;
+      }
+      const rev = revision(els, s);
+      if (rev !== submitted || partial) {
+        const source = api.getFiles(),
+          files = Object.create(null);
+        let missing = false;
+        for (const e of els) {
+          if (e.fileId) {
+            if (!source[e.fileId]?.dataURL) {
+              missing = true;
+              continue;
+            }
+            files[e.fileId] = source[e.fileId];
+          }
+        }
+        if (missing) {
+          if (!missingSince) missingSince = Date.now();
+          changed = true;
+          if (!document.hidden && Date.now() - missingSince < 1800) return;
+          if (partial && rev === submitted) return;
+        } else missingSince = 0;
+        partial = missing;
+        changedAt = Date.now();
+        submitted = rev;
+        if (active) active.hadContent = true;
+        transmit(els, s, files, rev);
+      }
+      status();
+    }
+    function transmit(els, s, files, rev) {
+      if (pending) {
+        changed = true;
+        return;
+      }
+      saving = rev;
+      pending = true;
+      send(
+        JSON.stringify({
+          type: 'excalidraw',
+          version: 2,
+          source: 'https://excalidraw.com',
+          elements: els,
+          appState: settings(s),
+          files,
+        }),
+      );
+    }
+    control.ack = (ok) => {
+      pending = false;
+      issue = !ok;
+      if (ok) confirmed = saving;
+      if (!ok || submitted !== saving) {
+        submitted = '';
+        changed = true;
+      }
+      status();
+    };
+    function schedule() {
+      changed = true;
+      if (!timer) timer = setTimeout(capture, Math.max(100, 550 - (Date.now() - lastCheck)));
+    }
+    function finish() {
+      if (!api.isDestroyed) capture();
+    }
+    const meta = async (h) => {
+      const f = await h.getFile();
+      return f.lastModified + '/' + f.size;
+    };
+    // Authorize in-place writes only after the editor itself reports a successful explicit save.
+    function observe(action) {
+      const original = action.perform;
+      action.perform = async function (...args) {
+        manual++;
+        try {
+          const s = api.getAppState(),
+            els = api.getSceneElements(),
+            rev = revision(els, s);
+          const result = await original.apply(this, args);
+          const file = result?.appState?.fileHandle;
+          if (file) {
+            const same = active?.file === file && paused;
+            disarm();
+            if (file.kind === 'file' && /\.excalidraw$/i.test(file.name) && local(s)) {
+              try {
+                const fingerprint = await meta(file);
+                active = { file, fingerprint, rev, hadContent: !!els.length };
+                paused = same;
+              } catch {
+                notice(
+                  el
+                    ? 'Το αρχείο δεν είναι διαθέσιμο. Συνεχίζεται η ανάκτηση.'
+                    : 'File unavailable. Recovery remains active.',
+                );
+              }
+            }
+          }
+          return result;
+        } finally {
+          manual--;
+          schedule();
+        }
+      };
+    }
+    try {
+      if (save && actions.saveFileToDisk?.perform) {
+        observe(actions.saveToActiveFile);
+        observe(actions.saveFileToDisk);
+      } else send('named-unavailable');
+    } catch {
+      send('named-unavailable');
+    }
+    function safeToWrite(a, s) {
+      return (
+        a === active &&
+        s.fileHandle === a.file &&
+        local(s) &&
+        !paused &&
+        !manual &&
+        !s.openDialog &&
+        !s.errorMessage &&
+        !s.newElement &&
+        !s.editingTextElement &&
+        !s.multiElement &&
+        !s.selectedElementsAreBeingDragged &&
+        !s.isResizing &&
+        !s.isRotating &&
+        !s.isCropping &&
+        s.cursorButton !== 'down'
+      );
+    }
+    async function saveNamed() {
+      const a = active,
+        rev = confirmed;
+      if (
+        !a ||
+        busy ||
+        partial ||
+        issue ||
+        pending ||
+        !rev ||
+        rev !== submitted ||
+        a.rev === rev ||
+        Date.now() - changedAt < 2000 ||
+        !safeToWrite(a, api.getAppState())
+      )
+        return;
+      busy = true;
+      try {
+        if ((await a.file.queryPermission({ mode: 'readwrite' })) !== 'granted')
+          throw Error('permission');
+        if ((await meta(a.file)) !== a.fingerprint) {
+          if (a === active) {
+            disarm();
+            conflict = true;
+            notice(
+              el
+                ? 'Το αρχείο άλλαξε στον δίσκο. Κράτησα αντίγραφο ανάκτησης. Ctrl+Shift+S για νέο αρχείο.'
+                : 'The file changed on disk. A recovery copy was saved. Use Ctrl+Shift+S to save under a new name.',
+            );
+          }
+          return;
+        }
+        const s = api.getAppState(),
+          els = api.getSceneElements();
+        if (!safeToWrite(a, s) || !els.length || revision(els, s) !== rev) return;
+        const result = await save.call(
+          actions.saveToActiveFile,
+          api.getSceneElementsIncludingDeleted(),
+          s,
+          null,
+          app,
+        );
+        if (result?.appState?.fileHandle !== a.file) throw Error('save');
+        a.fingerprint = await meta(a.file);
+        a.rev = rev;
+      } catch {
+        if (a === active) {
+          disarm();
+          notice(
+            el
+              ? 'Η αυτόματη αποθήκευση στο αρχείο σταμάτησε. Το αντίγραφο ανάκτησης διατηρείται. Πάτησε Ctrl+S.'
+              : 'Autosave stopped. Recovery is still active. Press Ctrl+S.',
+          );
+        }
+      } finally {
+        busy = false;
+        status();
+      }
+    }
+    function crossTab() {
+      disarm();
+      schedule();
+    }
+    function storage(e) {
+      if (!e.key || e.key === 'excalidraw' || e.key === 'excalidraw-state') crossTab();
+    }
+    window.addEventListener('storage', storage);
+    window.addEventListener('hashchange', crossTab);
+    window.addEventListener('beforeunload', finish);
+    window.addEventListener('pagehide', finish);
+    document.addEventListener('visibilitychange', finish);
+    const off = api.onChange(schedule);
+    const interval = setInterval(() => {
+      if (api.isDestroyed || app.unmounted) {
+        clearInterval(interval);
+        clearTimeout(timer);
+        off?.();
+        badge.remove();
+        window.removeEventListener('hashchange', crossTab);
+        window.removeEventListener('storage', storage);
+        window.removeEventListener('beforeunload', finish);
+        window.removeEventListener('pagehide', finish);
+        document.removeEventListener('visibilitychange', finish);
+        tries = 0;
+        boot();
+        return;
+      }
+      if (!badge.isConnected) document.body.append(badge);
+      if (changed && !timer) capture();
+      if (active) void saveNamed();
+    }, 500);
+    capture();
+  }
+  boot();
+  return true;
+};

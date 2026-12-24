@@ -1,0 +1,32 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Run offline tests
+        run: node --test
+      - name: Verify the single-file installer
+        run: |
+          node scripts/bundle.cjs
+          sh -n install.sh
+          sh -n dist/install.sh
+          shellcheck install.sh dist/install.sh
+          cd dist
+          sha256sum --check SHA256SUMS
+          ./install.sh --help

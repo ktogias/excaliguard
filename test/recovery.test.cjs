@@ -1,0 +1,80 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const Recovery = require('../src/recovery.cjs');
+
+function setup(t, lang) {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'autosave-test-'));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  return new Recovery(path.join(temp, 'copies'), lang);
+}
+function scene(...ids) {
+  return JSON.stringify({
+    type: 'excalidraw',
+    version: 2,
+    elements: ids.map((id) => ({ id, type: 'rectangle' })),
+    files: {},
+    appState: { viewBackgroundColor: '#fff' },
+  });
+}
+const read = (file) => fs.readFileSync(file, 'utf8');
+test('atomic rotation retains the two newest nonempty scenes with private permissions', (t) => {
+  const r = setup(t);
+  r.write(scene('a'));
+  assert.equal(fs.existsSync(r.previous), false);
+  r.write(scene('a', 'b'));
+  r.write(scene('a', 'b', 'c'));
+  assert.equal(read(r.previous), scene('a', 'b'));
+  assert.equal(read(r.latest), scene('a', 'b', 'c'));
+  assert.equal(fs.statSync(r.directory).mode & 0o077, 0);
+  assert.equal(fs.statSync(r.latest).mode & 0o077, 0);
+  assert.equal(fs.readdirSync(r.directory).length, 2);
+});
+test('empty, deleted or malformed scenes leave the last copy untouched', (t) => {
+  const r = setup(t);
+  r.write(scene('a'));
+  for (const payload of [
+    '{',
+    '{}',
+    scene(),
+    scene(''),
+    scene('a').replace('"type":"rectangle"', '"type":"rectangle","isDeleted":true'),
+  ]) {
+    assert.throws(() => r.write(payload));
+    assert.equal(read(r.latest), scene('a'));
+  }
+});
+test('changing drawings starts a fresh directory, even with path-like element IDs', (t) => {
+  const r = setup(t, 'el');
+  r.write(scene('a'));
+  const first = r.latest;
+  r.write(scene('../../other'));
+  assert.notEqual(first, r.latest);
+  assert.equal(read(first), scene('a'));
+  assert.equal(path.basename(r.latest), 'Τελευταίο.excalidraw');
+  assert.equal(path.dirname(path.dirname(r.latest)), r.root);
+});
+test('externally edited recovery files are left in place', (t) => {
+  const r = setup(t);
+  r.write(scene('a'));
+  const edited = r.latest;
+  fs.writeFileSync(edited, 'changed elsewhere');
+  r.write(scene('a', 'b'));
+  assert.equal(read(edited), 'changed elsewhere');
+  assert.notEqual(edited, r.latest);
+});
+test('a failed replacement keeps the complete last drawing', (t) => {
+  const r = setup(t);
+  r.write(scene('a'));
+  const rename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === r.latest) throw Error('simulated disk failure');
+    return rename(from, to);
+  });
+  assert.throws(() => r.write(scene('a', 'b')), /simulated disk failure/);
+  assert.equal(read(r.latest), scene('a'));
+  assert.ok(fs.readdirSync(r.directory).every((n) => n.endsWith('.excalidraw')));
+});
