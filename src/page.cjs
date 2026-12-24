@@ -226,7 +226,12 @@ module.exports = function install(key, binding, lang) {
       }
       status();
     };
-    function schedule() {
+    function schedule(elements) {
+      // Observe a clear at event time, even when the next captured scene has
+      // already been redrawn. An explicitly saved empty scene can still arm.
+      const live = (Array.isArray(elements) ? elements : api.getSceneElements()).some((e) => !e.isDeleted);
+      if (!live && (seenContent || active?.hadContent)) disarm();
+      seenContent = live;
       changed = true;
       if (!timer) timer = setTimeout(capture, Math.max(100, 550 - (Date.now() - lastCheck)));
     }

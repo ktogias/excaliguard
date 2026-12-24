@@ -61,13 +61,16 @@ function fixture(t) {
         if (route === 'git/ref/tags/' + tag)
           return JSON.stringify({ object: { type: 'commit', sha: state.tagReads++ ? state.secondTagCommit : state.tagCommit } });
         if (route === 'actions/runs/' + runId) return JSON.stringify(state.run);
-        if (route.includes('/attempts/1/jobs')) return JSON.stringify({ jobs: state.jobs });
-        if (route.includes('/artifacts?')) return JSON.stringify({ artifacts: [{ name, id: state.artifactID, expired: state.expired }] });
+        if (route === 'actions/runs/' + runId + '/attempts/1') return JSON.stringify({ ...state.run, run_attempt: 1, conclusion: state.firstAttemptConclusion ?? state.run.conclusion, status: 'completed' });
+        if (route === 'actions/runs/' + runId + '/attempts/2') return JSON.stringify({ ...state.run, run_attempt: 2, conclusion: 'success', status: 'completed' });
+        if (/\/attempts\/[12]\/jobs/.test(route)) return JSON.stringify({ jobs: state.jobs });
+        if (route.includes('/artifacts?')) return JSON.stringify({ artifacts: [{ name, id: state.artifactID, expired: state.expired },
+          ...(state.secondArtifact ? [{ name: name.replace(/-1$/, '-2'), id: 789, expired: false }] : [])] });
         if (route === 'releases/tags/' + tag) return JSON.stringify({ tag_name: tag, draft: false, assets: state.assets });
       }
       if (args[0] === 'run' && args[1] === 'download') {
         assert.equal(args[2], runId);
-        assert.equal(args[args.indexOf('--name') + 1], name);
+        assert.ok([name, ...(state.secondArtifact ? [name.replace(/-1$/, '-2')] : [])].includes(args[args.indexOf('--name') + 1]));
         files(args[args.indexOf('--dir') + 1], state.artifactContent);
         if (state.changeArtifactID) state.artifactID++;
         return '';
@@ -112,13 +115,15 @@ function fixture(t) {
   const promote = () => {
     const next = path.join(dir, 'promote');
     fs.mkdirSync(next);
-    return publish(tag, runId, next, env, command);
+    const receipt = publish(tag, runId, next, env, command);
+    state.approvedReceipt = JSON.stringify(receipt);
+    return receipt;
   };
   const published = () => state.calls.filter((args) => args[0] === 'gh' && args[1] === 'release' && args[2] === 'edit');
   const verify = (workflow = false) => {
     const post = path.join(dir, 'post');
     fs.mkdirSync(post);
-    return verifyPublished(tag, post, workflow ? env : { ...env, GITHUB_EVENT_NAME: 'release',
+    return verifyPublished(tag, post, workflow ? { ...env, RELEASE_EXPECTED_RECEIPT: state.approvedReceipt, RELEASE_RUN_ID: runId } : { ...env, GITHUB_EVENT_NAME: 'release',
       GITHUB_REF: 'refs/tags/' + tag, GITHUB_SHA: commit }, command);
   };
   return { state, create, created, promote, published, verify, dir };
@@ -131,6 +136,7 @@ test('owner prepares a draft from successful exact tag CI, not a local rebuild',
   assert.equal(receipt.artifact_id, 456);
   assert.equal(receipt.installer_sha256, digest);
   assert.equal(f.published().length, 0, 'prepare never publishes');
+  assert.equal(f.state.calls.filter((args) => args[0] === 'sh').length, 0, 'prepare never executes artifact');
   assert.deepEqual(receipt, f.promote());
   assert.equal(f.published().length, 1);
   assert.deepEqual(receipt, f.verify(true));
@@ -143,6 +149,8 @@ test('draft preparation fails closed before any release write for unauthorized o
     ['non-main', (s) => { s.env.GITHUB_REF = 'refs/heads/feature'; }, /owner dispatching/],
     ['non-owner rerun', (s) => { s.env.GITHUB_TRIGGERING_ACTOR = 'other'; }, /owner dispatching/],
     ['unprotected environment', (s) => { s.environment.protection_rules = []; }, /Configure the release environment/],
+    ['unknown self review setting', (s) => { delete s.environment.protection_rules[0].prevent_self_review; }, /Configure the release environment/],
+    ['malformed self review setting', (s) => { s.environment.protection_rules[0].prevent_self_review = 'false'; }, /Configure the release environment/],
     ['not integrated', (s) => { s.ancestor = false; }, /not ancestor/],
     ['PR run', (s) => { s.run.event = 'pull_request'; }, /not successful tag CI/],
     ['wrong commit', (s) => { s.run.head_sha = 'c'.repeat(40); }, /not successful tag CI/],
@@ -194,5 +202,46 @@ test('publish is a separate owner-approved operation and fails closed if the dra
     change(f.state);
     assert.throws(f.promote, error, label);
     assert.equal(f.published().length, 0, label);
+  }
+});
+
+test('draft remains bound to its successful historical attempt when tag CI is rerun', (t) => {
+  const f = fixture(t);
+  const approved = f.create();
+  f.state.firstAttemptConclusion = 'success';
+  f.state.run.run_attempt = 2;
+  f.state.run.conclusion = 'failure';
+  assert.deepEqual(f.promote(), approved);
+  assert.deepEqual(f.verify(true), approved);
+});
+test('promotion post-check rejects changed provenance before executing any bytes', (t) => {
+  const f = fixture(t);
+  f.create(); f.promote();
+  f.state.receipt.run_id = '999';
+  assert.throws(() => f.verify(true), /approved CI run|approved promotion receipt/);
+  assert.equal(f.state.calls.filter((args) => args[0] === 'sh').length, 0);
+});
+
+test('another successful attempt of the same run cannot substitute the approved post-publication receipt', (t) => {
+  const f = fixture(t);
+  f.create(); f.promote();
+  f.state.secondArtifact = true;
+  f.state.run.run_attempt = 2;
+  f.state.receipt.run_attempt = 2;
+  f.state.receipt.artifact_id = 789;
+  f.state.receipt.artifact_name = name.replace(/-1$/, '-2');
+  assert.throws(() => f.verify(true), /approved promotion receipt/);
+  assert.equal(f.state.calls.filter((args) => args[0] === 'sh').length, 0);
+});
+test('historical attempt must itself have succeeded and retain its original artifact', (t) => {
+  for (const [change, error] of [
+    [(s) => { s.firstAttemptConclusion = 'failure'; }, /not successful tag CI/],
+    [(s) => { s.artifactID = 999; }, /Artifact identity changed from recorded provenance/],
+  ]) {
+    const f = fixture(t);
+    f.create();
+    change(f.state);
+    assert.throws(f.promote, error);
+    assert.equal(f.published().length, 0);
   }
 });

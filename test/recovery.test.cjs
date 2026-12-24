@@ -90,6 +90,7 @@ test('consecutive partial snapshots cannot evict the last complete drawing', (t)
   r.write(partial('c'));
   assert.equal(read(r.latest), partial('c'));
   assert.equal(read(r.previous), scene('a'));
+  assert.equal(fs.readdirSync(r.directory).length, 2, 'successful replacement removes temporary retained link');
   r.write(scene('a', 'd'));
   assert.equal(read(r.previous), scene('a'));
   r.write(scene('a', 'e'));
@@ -172,4 +173,49 @@ test('failed new-session root sync cannot mix its directory with prior snapshot 
   r.write(scene('unrelated'));
   assert.notEqual(r.directory, directory);
   assert.equal(read(latest), scene('a', 'b'));
+});
+
+test('failed replacement of an acknowledged partial retains both confirmed partial and complete copy', (t) => {
+  const r = setup(t);
+  const partial = (id) => {
+    const doc = JSON.parse(scene('a', id));
+    doc.elements[1] = { id, type: 'image', fileId: 'missing' };
+    return JSON.stringify(doc);
+  };
+  r.write(scene('a'));
+  r.write(partial('b'));
+  const dir = r.directory, latest = r.latest, previous = r.previous;
+  const sync = fs.fsyncSync;
+  let inject = true;
+  t.mock.method(fs, 'fsyncSync', (fd) => {
+    if (inject && fs.fstatSync(fd).isDirectory() && read(latest) === partial('c')) {
+      inject = false;
+      throw Error('failed final sync');
+    }
+    return sync(fd);
+  });
+  assert.throws(() => r.write(partial('c')), /failed final sync/);
+  const retained = () => fs.readdirSync(dir).filter((n) => n.endsWith('.excalidraw')).map((n) => read(path.join(dir, n)));
+  assert.equal(read(previous), scene('a'));
+  assert.ok(retained().includes(partial('b')), 'acknowledged partial must remain available');
+  r.write(partial('d'));
+  assert.notEqual(r.directory, dir);
+  assert.ok(retained().includes(partial('b')));
+  assert.equal(read(previous), scene('a'));
+});
+test('failed first write retries in the same still-empty session', (t) => {
+  const r = setup(t);
+  const write = fs.writeFileSync;
+  let failures = 2;
+  t.mock.method(fs, 'writeFileSync', (...args) => {
+    if (typeof args[0] === 'number' && failures-- > 0) throw Error('disk error');
+    return write(...args);
+  });
+  assert.throws(() => r.write(scene('a')), /disk error/);
+  const original = r.directory;
+  assert.throws(() => r.write(scene('a')), /disk error/);
+  assert.equal(r.directory, original);
+  r.write(scene('a'));
+  assert.equal(r.directory, original);
+  assert.deepEqual(fs.readdirSync(r.root), [path.basename(original)]);
 });

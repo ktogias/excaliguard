@@ -8,7 +8,7 @@ Open **Excalidraw → Open recovery folder** from the desktop launcher's context
 2. Check that the drawing and its images are complete.
 3. Use **Ctrl+Shift+S** to save your recovered drawing under a new name outside the recovery folder.
 
-If images are missing from Latest, check Previous for the last complete copy in the same folder. If no complete scene was ever saved there, check older folders. A crash can lose changes made since the last confirmed write.
+If images are missing from Latest, check Previous for the last complete copy in the same folder. After an interrupted replacement, a file named Last confirmed (or Τελευταίο επιβεβαιωμένο) may contain the last acknowledged partial snapshot. If no complete scene was ever saved there, check older folders. A crash can lose changes made since the last confirmed write.
 
 ## No status indicator
 
@@ -22,7 +22,7 @@ Chrome can use the same desktop filename for different profiles. The installer s
 
 ## Installer reports an invalid or missing helper configuration
 
-The installer leaves the launcher and files untouched if it cannot validate an existing marked helper's `config.json`. Preserve the helper directory, launcher backup, profile and recovery copies. Correct the configuration from a known good backup or ask for help rather than removing the profile. For a recognized older installation that did not record the Node path, upgrading or uninstalling works even if the old version-managed `node` executable is gone.
+The installer leaves the launcher and files untouched if it cannot validate an existing marked helper's `config.json`. Preserve the helper directory, launcher backup, profile and recovery copies. Correct the configuration from a known good backup or ask for help rather than removing the profile. For a recognized older installation, including the original prototype with matching helper files and launcher backup, upgrading or uninstalling works even if the former absolute `node`, `nodejs` or versioned Node executable is gone. Unknown executable names are not accepted without a match to the current Node executable.
 
 ## Recovery failed or an image is missing
 

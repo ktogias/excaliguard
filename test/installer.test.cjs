@@ -118,13 +118,17 @@ test('recognize the original markerless prototype only with matching files', (t)
   for (const name of ['page.js', 'launch.cjs', 'controller.cjs', 'recovery.cjs', 'README.txt'])
     fs.writeFileSync(path.join(dirs.dest, name), '');
   assert.equal(inspect(dirs).managed, true);
+  for (const oldNode of ['/usr/bin/node', '/opt/node-v22', '/opt/nodejs-22.1.0']) {
+    fs.writeFileSync(dirs.entry, legacy.replace(process.execPath, oldNode));
+    assert.equal(inspect(dirs).managed, true);
+  }
   fs.writeFileSync(dirs.entry, legacy.replace(process.execPath, '/other/executable'));
   assert.throws(() => inspect(dirs), /Another Chrome profile/);
 });
 
 test('marked older installations remain upgradeable and removable after Node moves', (t) => {
   const { dirs, original, config } = fixture(t);
-  const oldNode = path.join(dirs.home, 'old Node', 'bin', 'node');
+  const oldNode = path.join(dirs.home, 'old Node', 'bin', 'node-v22');
   const configFile = path.join(dirs.dest, 'config.json');
   for (const operation of ['upgrade', 'uninstall']) {
     installHelper(dirs, original, config, '/usr/bin/xdg-open');

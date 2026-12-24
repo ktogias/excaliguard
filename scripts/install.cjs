@@ -131,6 +131,14 @@ function desktop(original, dirs, root, opener) {
     '\n'
   );
 }
+function legacyNode(executable) {
+  // Versions resolved through symlinks may have a versioned basename.
+  // Never run the former executable; unrelated names remain rejected.
+  if (!path.isAbsolute(executable)) return false;
+  if (executable === process.execPath || /^node(?:js)?(?:-v?\d+(?:\.\d+){0,2})?$/.test(path.basename(executable)))
+    return true;
+  try { return fs.realpathSync(executable) === fs.realpathSync(process.execPath); } catch { return false; }
+}
 function managedLauncher(current, dest) {
   const args = primaryCommand(current);
   if (args.length !== 3 || args[1] !== path.join(dest, 'launch.cjs') || args[2] !== '%U')
@@ -146,8 +154,7 @@ function managedLauncher(current, dest) {
     // in the launcher. It may have been removed during a Node upgrade.
     // Do not execute it; verify the legacy helper layout and launcher identity.
     return (
-      path.isAbsolute(args[0]) &&
-      (args[0] === process.execPath || ['node', 'nodejs'].includes(path.basename(args[0]))) &&
+      legacyNode(args[0]) &&
       section.includes('Actions=Recovery;') &&
       runtime.every((name) =>
         fs.lstatSync(path.join(dest, name), { throwIfNoEntry: false })?.isFile(),
@@ -155,7 +162,7 @@ function managedLauncher(current, dest) {
     );
   }
   // The original prototype predates the marker and config.json. Recognize
-  // only its own file layout and Node executable, including /usr/bin/node.
+  // only its own file layout and a recognized absolute old Node executable.
   if (!path.isAbsolute(args[0]) || fs.existsSync(path.join(dest, 'config.json'))) return false;
   const legacy = ['page.js', 'launch.cjs', 'controller.cjs', 'recovery.cjs', 'README.txt'];
   return (
@@ -163,8 +170,7 @@ function managedLauncher(current, dest) {
     legacy.every((name) =>
       fs.lstatSync(path.join(dest, name), { throwIfNoEntry: false })?.isFile(),
     ) &&
-    fs.existsSync(args[0]) &&
-    fs.realpathSync(args[0]) === fs.realpathSync(process.execPath)
+    legacyNode(args[0])
   );
 }
 function inspect(dirs) {

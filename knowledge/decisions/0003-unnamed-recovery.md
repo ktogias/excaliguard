@@ -25,7 +25,7 @@ Start recovery on the first nonempty local scene. Sync a temporary file, retain 
 
 ## Consequences
 
-Users can open the latest snapshot or, after another successful write in the same folder, the previous one. During a run of partial updates the previous slot keeps the last complete drawing if one exists. Edits since the last confirmation may be lost. Missing images can leave a partial snapshot. The filesystem must support hard links, rename and directory sync. Old session folders consume disk space until removed.
+Users can open the latest snapshot or, after another successful write in the same folder, the previous one. During a run of partial updates the previous slot keeps the last complete drawing if one exists. If a replacement fails after a partial Latest was retained separately, an additional Last confirmed snapshot remains available. Edits since the last confirmation may be lost. Missing images can leave a partial snapshot. The filesystem must support hard links, rename and directory sync. Old session folders consume disk space until removed.
 
 ## Evidence
 

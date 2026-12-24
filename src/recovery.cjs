@@ -68,7 +68,7 @@ class Recovery {
     );
     if (
       !this.directory ||
-      !doc.elements.some((e) => this.ids?.has(e.id)) ||
+      (this.ids !== null && !doc.elements.some((e) => this.ids.has(e.id))) ||
       identity(this.latest) !== this.lastId ||
       identity(this.previous) !== this.prevId
     )
@@ -77,6 +77,12 @@ class Recovery {
     const rotate = this.lastId && (this.latestComplete || !this.previousComplete);
     const tmp = path.join(this.directory, '.new-' + randomUUID());
     const back = tmp + '-old';
+    // When Previous is the last complete drawing, keep a separate durable
+    // link to the acknowledged partial Latest until its replacement commits.
+    const retained = !rotate && this.lastId && path.join(this.directory,
+      (this.names[0] === 'Latest.excalidraw' ? 'Last confirmed - ' : 'Τελευταίο επιβεβαιωμένο - ') +
+      randomUUID() + '.excalidraw');
+    let linked = false, replaced = false, committed = false;
     const fd = fs.openSync(tmp, 'wx', 0o600);
     try {
       try {
@@ -89,9 +95,16 @@ class Recovery {
         fs.linkSync(this.latest, back);
         fs.renameSync(back, this.previous);
         flushDirectory(this.directory);
+      } else if (retained) {
+        fs.linkSync(this.latest, retained);
+        linked = true;
+        flushDirectory(this.directory);
       }
       fs.renameSync(tmp, this.latest);
+      replaced = true;
       flushDirectory(this.directory);
+      const latestId = identity(this.latest);
+      if (!latestId || latestId === 'other') throw Error('Recovery destination changed');
       // Advance the committed identities only after directory sync succeeds.
       // If an earlier mutation succeeded but sync failed, the next write
       // starts a fresh folder rather than rotating uncertain recovery files.
@@ -101,8 +114,14 @@ class Recovery {
       }
       this.ids = ids;
       this.latestComplete = complete;
-      this.lastId = identity(this.latest);
+      this.lastId = latestId;
+      committed = true;
     } finally {
+      // On a failed final sync, leave the durable link visible for recovery.
+      // Cleanup after commitment is best effort; an extra copy is safe.
+      if (linked && (!replaced || committed)) {
+        try { fs.unlinkSync(retained); } catch { /* Safe extra recovery copy. */ }
+      }
       for (const file of [tmp, back]) {
         try {
           fs.unlinkSync(file);

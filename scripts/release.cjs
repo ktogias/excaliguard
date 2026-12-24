@@ -53,7 +53,7 @@ function validateEnvironment(environment) {
     required?.reviewers?.length === 1 &&
       required.reviewers[0].type === 'User' &&
       required.reviewers[0].reviewer?.login === owner &&
-      required.prevent_self_review !== true &&
+      required.prevent_self_review === false &&
       environment.deployment_branch_policy?.protected_branches === true,
     'Configure the release environment with the accountable owner as required reviewer and protected branches before creating a draft.',
   );
@@ -97,13 +97,21 @@ function findArtifact(command, runId, name) {
   requireThat(found?.length === 1 && Number.isSafeInteger(found[0].id), 'Expected one unexpired verified CI artifact.');
   return found[0].id;
 }
-function verifiedArtifact(command, tag, commit, runId, dir) {
+function verifiedArtifact(command, tag, commit, runId, dir, recorded) {
   validateID(runId);
-  const run = api(command, 'actions/runs/' + runId);
+  let run;
+  const route = 'actions/runs/' + runId;
+  if (recorded !== undefined) {
+    requireThat(Number.isSafeInteger(recorded?.run_attempt) && recorded.run_attempt > 0 &&
+      Number.isSafeInteger(recorded.artifact_id) && recorded.artifact_id > 0, 'Invalid recorded CI artifact identity.');
+    run = api(command, route + '/attempts/' + recorded.run_attempt);
+    requireThat(run.run_attempt === recorded.run_attempt, 'CI attempt does not match recorded provenance.');
+  } else run = api(command, route);
   requireThat(Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0, 'Invalid CI attempt.');
   const jobs = api(command, 'actions/runs/' + runId + '/attempts/' + run.run_attempt + '/jobs?per_page=100').jobs;
   const name = validateRun(run, jobs, runId, tag, commit);
   const artifactID = findArtifact(command, runId, name);
+  if (recorded !== undefined) requireThat(artifactID === recorded.artifact_id, 'Artifact identity changed from recorded provenance.');
   command('gh', ['run', 'download', runId, '--repo', repo, '--name', name, '--dir', dir]);
   requireThat(findArtifact(command, runId, name) === artifactID, 'Artifact identity changed during download.');
   const digest = checkFiles(dir, files);
@@ -147,7 +155,7 @@ function releaseIdentity(command, tag, draft) {
   }).sort((a, b) => a.name.localeCompare(b.name));
   return { databaseId: view.databaseId, assets };
 }
-function inspectRelease(command, tag, commit, dir, isDraft, runId) {
+function inspectRelease(command, tag, commit, dir, isDraft, runId, approvedReceipt) {
   const identity = releaseIdentity(command, tag, isDraft);
   const selected = path.join(dir, 'selected'), retained = path.join(dir, 'retained');
   fs.mkdirSync(selected);
@@ -163,7 +171,8 @@ function inspectRelease(command, tag, commit, dir, isDraft, runId) {
   }
   const receipt = JSON.parse(fs.readFileSync(path.join(selected, provenanceFile), 'utf8'));
   if (runId !== undefined) requireThat(receipt?.run_id === runId, 'Draft provenance disagrees with the approved CI run.');
-  const expected = verifiedArtifact(command, tag, commit, receipt?.run_id, retained);
+  if (approvedReceipt !== undefined) requireThat(isDeepStrictEqual(approvedReceipt, receipt), 'Public provenance disagrees with the approved promotion receipt.');
+  const expected = verifiedArtifact(command, tag, commit, receipt?.run_id, retained, receipt);
   requireThat(isDeepStrictEqual(receipt, expected) && digest === expected.installer_sha256,
     'Release assets do not match the retained CI artifact and provenance.');
   requireThat(tagCommit(command, tag) === commit &&
@@ -183,18 +192,24 @@ function publish(tag, runId, dir, env, command = execute) {
 }
 function verifyPublished(tag, dir, env, command = execute) {
   validateTag(tag);
-  let commit;
+  let commit, approvedReceipt, approvedRun;
   if (env.GITHUB_EVENT_NAME === 'workflow_dispatch') {
     // A publish using GITHUB_TOKEN may not trigger a new release workflow.
     // The promoting workflow therefore has its own read-only post-check job.
     commit = ownerCommit(tag, env, command, false);
+    approvedRun = env.RELEASE_RUN_ID;
+    validateID(approvedRun);
+    requireThat(typeof env.RELEASE_EXPECTED_RECEIPT === 'string' && env.RELEASE_EXPECTED_RECEIPT.length,
+      'Missing approved promotion receipt.');
+    approvedReceipt = JSON.parse(env.RELEASE_EXPECTED_RECEIPT);
+    requireThat(approvedReceipt?.run_id === approvedRun, 'Invalid approved promotion receipt.');
   } else {
     requireThat(env.GITHUB_REPOSITORY === repo && env.GITHUB_EVENT_NAME === 'release' &&
       env.GITHUB_REF === 'refs/tags/' + tag, 'Published release event required.');
     commit = tagCommit(command, tag);
     requireThat(commit === sha(env.GITHUB_SHA), 'Published release tag does not match the event commit.');
   }
-  const { receipt, selected } = inspectRelease(command, tag, commit, dir, false);
+  const { receipt, selected } = inspectRelease(command, tag, commit, dir, false, approvedRun, approvedReceipt);
   // Smoke the released installer only after establishing its bytes.
   command('sh', ['-n', path.join(selected, files[0])]);
   command('sh', [path.join(selected, files[0]), '--help']);
@@ -210,6 +225,8 @@ if (require.main === module) {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'excaliguard-release-'));
     const receipt = mode === 'prepare' ? prepare(tag, runId, dir, process.env) :
       mode === 'publish' ? publish(tag, runId, dir, process.env) : verifyPublished(tag, dir, process.env);
+    if (mode === 'publish' && process.env.GITHUB_OUTPUT)
+      fs.appendFileSync(process.env.GITHUB_OUTPUT, 'receipt=' + JSON.stringify(receipt) + '\n');
     console.log(JSON.stringify(receipt, null, 2));
   } catch (error) {
     console.error('ExcaliGuard release gate: ' + error.message);

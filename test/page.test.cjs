@@ -47,7 +47,7 @@ function editor({ origin = 'https://excalidraw.com', standalone = true, lang = '
       getSceneElementsIncludingDeleted: () => elements,
       getAppState: () => state,
       getFiles: () => files,
-      onChange: () => () => {},
+      onChange: (fn) => { events.change = fn; return () => {}; },
     },
   };
   const root = { __reactFiber$fixture: { stateNode: app } };
@@ -374,4 +374,35 @@ test('explicit empty save after clear still arms the new drawing, not a stale at
   e.capture();
   await e.advance(3100);
   assert.deepEqual(e.writes, [1, 0, 1]);
+});
+
+test('clear and redraw change events within one capture interval invalidate pending and active writes', async () => {
+  for (const pending of [true, false]) {
+    const e = editor();
+    e.draw(); e.draw();
+    let release, reached, saving;
+    if (pending) {
+      const original = e.file.getFile;
+      const waiting = new Promise((resolve) => { reached = resolve; });
+      e.file.getFile = async () => {
+        e.file.getFile = original;
+        await new Promise((resolve) => { release = resolve; reached(); });
+        return original.call(e.file);
+      };
+      saving = e.manual();
+      await waiting;
+    } else await e.manual();
+    e.elements.length = 0;
+    e.events.change();
+    e.elements.push({ type: 'rectangle', id: 'replacement', version: 1 });
+    e.events.change();
+    if (pending) { release(); await saving; }
+    else e.capture();
+    await e.advance(3100);
+    assert.deepEqual(e.writes, [2], 'clear must invalidate before debounced capture');
+    await e.manual();
+    e.draw();
+    await e.advance(3100);
+    assert.deepEqual(e.writes, [2, 1, 2]);
+  }
 });

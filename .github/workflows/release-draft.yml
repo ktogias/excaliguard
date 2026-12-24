@@ -37,6 +37,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: release
+    outputs:
+      receipt: ${{ steps.promotion.outputs.receipt }}
     permissions:
       contents: write
       actions: read
@@ -50,6 +52,7 @@ jobs:
           node-version: 22
           package-manager-cache: false
       - name: Verify and apply the explicitly approved operation
+        id: promotion
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_OPERATION: ${{ inputs.operation }}
@@ -78,4 +81,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_RUN_ID: ${{ inputs.run_id }}
+          RELEASE_EXPECTED_RECEIPT: ${{ needs.promote.outputs.receipt }}
         run: node scripts/release.cjs verify-published "$RELEASE_TAG"

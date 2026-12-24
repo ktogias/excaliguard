@@ -158,8 +158,7 @@ async function run(clearRace = false) {
         }, sid);
       }
       await eventually(async () => (await sceneSize()) === 0);
-      // Allow the normal capture interval to observe the empty scene.
-      await pause(900);
+      // Redraw promptly instead of waiting for a separate empty-scene capture.
       await rectangle(580);
       await eventually(() => count(recovery.latest) === 1);
       await evaluate(() => window.releaseTestGate());

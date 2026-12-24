@@ -64,13 +64,13 @@ that a new environment has already been configured.
 3. Inspect the draft, its provenance and tag; then explicitly dispatch the
    same workflow from `main` with operation `publish`, the same tag and
    the same run ID, and approve the release environment again. Publication
-   rechecks the draft's bytes, provenance, immutable CI artifact, tag and
+   rechecks the draft's bytes, provenance, immutable CI artifact from the recorded attempt (even after a CI rerun), tag and
    asset identities immediately before publishing. It does not rebuild or
    replace assets. Do not edit the draft assets or move tags concurrently;
    the provider does not supply an atomic compare-and-publish transaction.
    Do not publish manually outside this gate.
 4. The same workflow has a separate read-only post-publication job that
-   checks the public bytes against the original retained artifact and runs
+   receives the exact approved promotion receipt and checks the public bytes against its original retained artifact and runs
    its harmless help smoke. GitHub's built-in token may suppress the
    subsequent release event, so the separate job is necessary. A
    release:published event also performs the same check as an independent
