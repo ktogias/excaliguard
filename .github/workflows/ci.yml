@@ -60,7 +60,7 @@ jobs:
       - run: ./ci/verify smoke
       - run: shellcheck install.sh dist/install.sh ci/knowledge
       - name: Check release reproducibility
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || github.event_name == 'release'
         run: ./ci/verify release
       - name: Compare published bytes with the tested installer
         if: github.event_name == 'release'

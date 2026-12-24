@@ -10,11 +10,15 @@ export PYTHONDONTWRITEBYTECODE=1
 export KNOWLEDGE_KIT_ROOT="$PWD/.knowledge-kit"
 export KNOWLEDGE_KIT_REVISION
 KNOWLEDGE_KIT_REVISION=$(git -C .knowledge-kit rev-parse HEAD)
+if ! test "$KNOWLEDGE_KIT_REVISION" = "$(git rev-parse :.knowledge-kit)" ||
+   ! git -C .knowledge-kit diff --quiet HEAD --; then
+  echo 'Restore the pinned Gnostoa revision and its tracked files before running project checks.' >&2
+  exit 1
+fi
 knowledge_cli() { python3 -m tools.cli "$@"; }
 
 case "${1:-check}" in
   check)
-    test "$KNOWLEDGE_KIT_REVISION" = "$(git rev-parse :.knowledge-kit)"
     knowledge_cli check-runtime --lock .knowledge/kit.lock.yaml
     knowledge_cli check-change-policy --policy .knowledge/change-control.yaml
     knowledge_cli check-ci-policy --policy .knowledge/continuous-integration.yaml --verification .knowledge/verification.yaml

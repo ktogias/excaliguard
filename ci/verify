@@ -58,14 +58,7 @@ switch (suite) {
     run(process.execPath, ['--test', 'test/recovery.test.cjs', 'test/page.test.cjs']);
     break;
   case 'regression':
-    run(process.execPath, [
-      '--test',
-      ...fs
-        .readdirSync('test')
-        .filter((f) => f.endsWith('.test.cjs'))
-        .sort()
-        .map((f) => path.join('test', f)),
-    ]);
+    run(process.execPath, ['--test']);
     break;
   case 'integration':
     run(process.execPath, ['--test', 'test/installer.test.cjs', 'test/controller.test.cjs']);
@@ -75,8 +68,10 @@ switch (suite) {
     run(process.execPath, ['scripts/bundle.cjs']);
     const actual = sha256('dist/install.sh').slice(7) + '  install.sh\n';
     if (fs.readFileSync('dist/SHA256SUMS', 'utf8') !== actual) throw Error('Incorrect checksum');
-    run('sh', ['-n', 'dist/install.sh']);
-    run('sh', ['dist/install.sh', '--help']);
+    for (const script of ['./install.sh', './dist/install.sh']) {
+      run('sh', ['-n', script]);
+      run(script, ['--help']);
+    }
     if (suite === 'release') {
       run(process.execPath, ['scripts/bundle.cjs']);
       if (sha256('dist/install.sh').slice(7) !== actual.slice(0, 64))
@@ -91,4 +86,4 @@ switch (suite) {
     console.error('usage: ./ci/verify {fast|regression|integration|smoke|release|extended}');
     process.exit(2);
 }
-if (suite === 'fast' || suite === 'regression') reportRuntime();
+if (suite !== 'extended') reportRuntime();

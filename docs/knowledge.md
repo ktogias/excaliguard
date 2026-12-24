@@ -21,13 +21,14 @@ python -m pip install --only-binary=:all: --require-hashes -r .knowledge-kit/req
 ./ci/verify regression
 ./ci/verify integration
 ./ci/verify smoke
+./ci/verify release
 ```
 
 The native route uses the pinned Python source. The gitlink and [lock](../.knowledge/kit.lock.yaml) bind the documentation and tooling to the same revision, public-surface digest and published OCI identity. The image is recorded for traceability. Native execution makes no claim to have run the image. Gnostoa remains a separate Apache-2.0 dependency. ExcaliGuard and its original project records are MIT licensed.
 
 ## Reviewing project adoption
 
-For a staged adoption change, run `./ci/knowledge adoption ../excaliguard-evidence` with a fresh output directory outside this repository. Preserve its printed commitment separately. Keep raw evidence outside the public tree because it can contain local paths and the staged diff. The verification adapter records the Node executable and dependency lock for each requested suite. Gnostoa checks the candidate, policies, deterministic context and project checks. A READY result still needs an accountable owner's decision.
+For a staged adoption change, run `./ci/knowledge adoption ../excaliguard-evidence` with a fresh output directory outside this repository. Preserve its printed commitment separately. Keep raw evidence outside the public tree because it can contain local paths and the staged diff. Gnostoa v0.2.0 requests runtime observations for fast and regression. The adapter records the Node executable and dependency lock whenever a suite receives a bound observation request. Run integration, smoke and release separately. A READY result still needs an accountable owner's decision.
 
 The project chooses a native route with the toolkit policy and no mandatory project image. Fast checks cover the page and writer. Regression runs the complete offline suite. Integration exercises the desktop installer with temporary paths and the browser-controller boundary with test doubles. Smoke builds and inspects the installer. Release checks reproduce and compare its bytes. The browser test is optional because the upstream site can change independently of this repository.
 

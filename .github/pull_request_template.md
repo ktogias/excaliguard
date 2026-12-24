@@ -15,3 +15,10 @@ What does this fix or add? Link the relevant issue if available.
 - Source records or requirements affected and knowledge updates
 - Evidence for the latest candidate, including any remaining risks or unresolved findings
 - Rollback plan, including how to preserve user data
+
+## Emergency changes only
+
+- Incident and affected users
+- Authorized human decision and its scope
+- Compensating controls and narrowest safe rollback
+- Follow-up work item, reviewer and review date
