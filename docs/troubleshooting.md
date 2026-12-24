@@ -8,7 +8,7 @@ Open **Excalidraw → Open recovery folder** from the desktop launcher's context
 2. Check that the drawing and its images are complete.
 3. Use **Ctrl+Shift+S** to save your recovered drawing under a new name outside the recovery folder.
 
-If images are missing from Latest, check Previous for the last complete copy in the same folder. After an interrupted replacement, a file named Last confirmed (or Τελευταίο επιβεβαιωμένο) may contain the last acknowledged partial snapshot. If no complete scene was ever saved there, check older folders. A crash can lose changes made since the last confirmed write.
+If images are missing from Latest, check Previous for the last complete copy in the same folder. After an interrupted replacement, a file whose name starts with `Last confirmed - ` (or `Τελευταίο επιβεβαιωμένο - `) followed by a UUID and ending in `.excalidraw` may contain the last acknowledged partial snapshot. If no complete scene was ever saved there, check older folders. A crash can lose changes made since the last confirmed write.
 
 ## No status indicator
 
