@@ -1,7 +1,7 @@
 ---
 type: Decision
-title: Pilot Gnostoa for the recovery contract
-description: Pin Gnostoa for maintainers and require human verification before promoting generated records.
+title: Adopt Gnostoa across ExcaliGuard
+description: Use Gnostoa across ExcaliGuard to manage project knowledge, guide development and review changes. Document recovery and autosave first.
 status: draft
 generated: {by: openai:codex, at: "2026-12-24T11:05:00Z"}
 x-project-knowledge:
@@ -13,19 +13,23 @@ x-project-knowledge:
     - {kind: references, target: /sources.md}
 ---
 
-# Pilot Gnostoa for the recovery contract
+# Adopt Gnostoa across ExcaliGuard
 
 ## Context
 
-Implementation and user guides describe the recovery behavior. Future contributors also need to know why automatic writes stop, which evidence supports the behavior and who can change it.
+Contributors need a consistent way to trace a change from its rationale to the code, tests and review. This applies to the installer, browser integration, file handling and release process.
 
 ## Decision
 
-Propose Gnostoa v0.2.0 for the [recovery system](../recovery.md). Pin the toolkit revision and lock, use native checks and keep original records in the project bundle. Keep generated records in draft for owner review. Permanent adoption remains pending in [PR #1](https://github.com/ktogias/excaliguard/pull/1).
+Adopt Gnostoa v0.2.0 as the project-wide knowledge management, development and change-control framework for ExcaliGuard.
+
+Document [local recovery](../recovery.md) and [autosave](../write-contract.md) first because a mistake in either can cost users their work. Apply the same process to changes throughout the project.
 
 ## Consequences
 
-Maintainers need the submodule and its Python dependencies for validation. End users need neither. A passing adoption check establishes mechanical readiness. The owner still evaluates the meaning of the claims. Keep local evidence and generated context outside the public bundle.
+Maintainers use the pinned submodule and Python dependencies to validate project records and changes. The installer and the running application work independently of Gnostoa.
+
+Keep generated records in draft until a human owner verifies them. A passing adoption check establishes readiness for review. Keep local evidence and generated context outside the public bundle.
 
 ## Evidence
 

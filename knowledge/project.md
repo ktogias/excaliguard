@@ -20,6 +20,8 @@ x-project-knowledge:
 
 # ExcaliGuard
 
-ExcaliGuard installs an isolated Chrome profile and a desktop entry. The runtime starts with that entry. Installation and use require no Gnostoa checkout. Gnostoa is a maintainer dependency.
+ExcaliGuard installs an isolated Chrome profile and a desktop entry. The runtime starts with that entry. Installation and use require no Gnostoa checkout.
+
+Maintainers use [Gnostoa across ExcaliGuard](decisions/0007-gnostoa-pilot.md) to manage project knowledge, guide development and review changes.
 
 The first knowledge slice covers [local recovery](recovery.md), including the handoff from an unnamed drawing to a user-selected file. Repository ownership is routed to `@ktogias`. Draft status indicates pending human verification. Read the [source inventory](sources.md) before treating an implementation observation as a new requirement.

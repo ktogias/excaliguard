@@ -1,6 +1,8 @@
 # Maintainer guide to project knowledge
 
-ExcaliGuard uses [Gnostoa v0.2.0](https://github.com/ktogias/gnostoa/releases/tag/v0.2.0) to track the recovery contract. The first slice answers three questions. What survives a crash before Ctrl+S? When can the helper overwrite a selected file? Which tests exercise these boundaries?
+ExcaliGuard uses [Gnostoa v0.2.0](https://github.com/ktogias/gnostoa/releases/tag/v0.2.0) for knowledge management, development and change control [across the project](../knowledge/decisions/0007-gnostoa-pilot.md). Installing and running ExcaliGuard requires no Gnostoa tooling.
+
+The first records cover recovery and autosave. What survives a crash before Ctrl+S? When can the helper overwrite a selected file? Which tests exercise these boundaries?
 
 Start with the [decision log](../knowledge/index.md#decisions) for the reasoning behind the installer, recovery, named writes, distribution and review rules. The [project index](../knowledge/index.md) also links to the contract and requirement. The source inventory links behavior to code and tests. Drafts are pending human verification. The [operator guides](troubleshooting.md) remain outside the structured bundle.
 
@@ -23,7 +25,7 @@ python -m pip install --only-binary=:all: --require-hashes -r .knowledge-kit/req
 
 The native route uses the pinned Python source. The gitlink and [lock](../.knowledge/kit.lock.yaml) bind the documentation and tooling to the same revision, public-surface digest and published OCI identity. The image is recorded for traceability. Native execution makes no claim to have run the image. Gnostoa remains a separate Apache-2.0 dependency. ExcaliGuard and its original project records are MIT licensed.
 
-## Reviewing the pilot
+## Reviewing project adoption
 
 For a staged adoption change, run `./ci/knowledge adoption ../excaliguard-evidence` with a fresh output directory outside this repository. Preserve its printed commitment separately. Keep raw evidence outside the public tree because it can contain local paths and the staged diff. The verification adapter records the Node executable and dependency lock for each requested suite. Gnostoa checks the candidate, policies, deterministic context and project checks. A READY result still needs an accountable owner's decision.
 
