@@ -9,7 +9,7 @@ x-project-knowledge:
   owners: ["human:ktogias"]
   scope: [excaliguard, recovery]
   relations:
-    - {kind: implements, target: /requirement.md}
+    - {kind: implements, target: /deliberately-missing-requirement.md}
     - {kind: conforms-to, target: /write-contract.md}
     - {kind: references, target: /sources.md}
     - {kind: references, target: /project.md}
