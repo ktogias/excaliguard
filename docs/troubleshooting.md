@@ -30,7 +30,7 @@ The installer leaves the launcher and files untouched if it cannot validate an e
 
 ## Recovery failed or an image is missing
 
-Manually save with Ctrl+S. Check available disk space and permissions. Recovery needs a local filesystem that supports hard links and directory syncing. An incomplete image may still be loading. Wait for the partial recovery warning to clear before relying on the copy. Automatic writes to the named file wait too. If an image never loads, delete it from the canvas or insert it again.
+Manually save with Ctrl+S. Check available disk space and permissions. Recovery needs a local filesystem that supports hard links and directory syncing. An incomplete image may still be loading. Wait for the partial recovery warning to clear before relying on the copy. Automatic writes to the named file wait too. If an image never loads, first copy `Previous.excalidraw` from the session folder to a location outside the recovery folder, because it may still contain the image. Then delete the image from the canvas or insert it again. The next complete snapshots replace the previous copy.
 
 ## The file changed on disk
 

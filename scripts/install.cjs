@@ -390,6 +390,8 @@ async function main(args) {
       '\nLanguage   ' +
       lang,
   );
+  if (!command('notify-send'))
+    console.log('Optional: install notify-send to see desktop warnings about failed recovery.');
   const graphical = !!(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
   if (mode === '--check') {
     if (!graphical) console.log('No graphical session found. Installation needs one.');
