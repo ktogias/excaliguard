@@ -41,6 +41,11 @@ function connect(browser, root, notify, lang) {
     }
     if (!sessions.has(sid)) return;
     if (method === 'Runtime.executionContextsCleared') documents.delete(sid);
+    if (
+      method === 'Runtime.executionContextDestroyed' &&
+      documents.get(sid)?.contextId === p.executionContextId
+    )
+      documents.delete(sid);
     if (method === 'Runtime.executionContextCreated') {
       const c = p.context;
       if (
@@ -79,14 +84,17 @@ function connect(browser, root, notify, lang) {
         notify(p.payload);
         return;
       }
+      const split = p.payload.indexOf('\n');
+      const receipt = Number(p.payload.slice(0, split));
+      if (split < 1 || !Number.isSafeInteger(receipt) || receipt < 1) return;
       let ok = false;
       try {
-        doc.recovery.write(p.payload);
+        doc.recovery.write(p.payload.slice(split + 1));
         ok = true;
       } catch {
         notify('disk');
       }
-      const expression = 'window.' + doc.key + '?.ack?.(' + ok + ')';
+      const expression = 'window.' + doc.key + '?.ack?.(' + ok + ',' + receipt + ')';
       await call('Runtime.evaluate', { expression, contextId: doc.contextId }, sid);
     }
   }

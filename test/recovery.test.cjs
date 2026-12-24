@@ -78,3 +78,20 @@ test('a failed replacement keeps the complete last drawing', (t) => {
   assert.equal(read(r.latest), scene('a'));
   assert.ok(fs.readdirSync(r.directory).every((n) => n.endsWith('.excalidraw')));
 });
+test('consecutive partial snapshots cannot evict the last complete drawing', (t) => {
+  const r = setup(t);
+  const partial = (id) => {
+    const doc = JSON.parse(scene('a', id));
+    doc.elements[1] = { id, type: 'image', fileId: 'missing' };
+    return JSON.stringify(doc);
+  };
+  r.write(scene('a'));
+  r.write(partial('b'));
+  r.write(partial('c'));
+  assert.equal(read(r.latest), partial('c'));
+  assert.equal(read(r.previous), scene('a'));
+  r.write(scene('a', 'd'));
+  assert.equal(read(r.previous), scene('a'));
+  r.write(scene('a', 'e'));
+  assert.equal(read(r.previous), scene('a', 'd'));
+});

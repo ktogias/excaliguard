@@ -51,7 +51,7 @@ The **release** installer contains all runtime files. The smaller `install.sh` i
 
 Right-click the Excalidraw launcher and select **Open recovery folder**, or use the path printed by the installer. By default this is `Excalidraw/Recovery` under your XDG Documents directory. Greek installations use `Excalidraw/Ανάκτηση`.
 
-Open the folder for the affected session. Use **Ctrl+O** to open `Latest.excalidraw` or `Previous.excalidraw`, then **Ctrl+Shift+S** to save a separate file. Earlier session folders remain on disk until you remove them.
+Open the folder for the affected session. Use **Ctrl+O** to open `Latest.excalidraw` or `Previous.excalidraw`, then **Ctrl+Shift+S** to save a separate file. When images are missing, the previous slot preserves the last complete snapshot in that folder, if available. Earlier session folders remain on disk until you remove them.
 
 ## Update or uninstall
 

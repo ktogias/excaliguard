@@ -41,7 +41,15 @@ async function run() {
       return response.result.value;
     }
     await eventually(
-      () => evaluate(() => !!document.getElementById('excalidraw-local-recovery')),
+      () =>
+        evaluate(() => {
+          const canvas = document.querySelector('canvas.interactive');
+          return (
+            !!document.getElementById('excalidraw-local-recovery') &&
+            !!canvas &&
+            document.elementFromPoint(380, 320) === canvas
+          );
+        }),
       45000,
     );
     await evaluate(async () => {

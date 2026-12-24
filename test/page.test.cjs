@@ -14,6 +14,7 @@ function editor({ origin = 'https://excalidraw.com', standalone = true, lang = '
   const events = {},
     writes = [],
     copies = [],
+    receipts = [],
     files = {};
   const state = { viewBackgroundColor: '#fff', fileHandle: null };
   const elements = [];
@@ -74,7 +75,9 @@ function editor({ origin = 'https://excalidraw.com', standalone = true, lang = '
       events[name] = fn;
     },
     send(data) {
-      copies.push(JSON.parse(data));
+      const split = data.indexOf('\n');
+      receipts.push(Number(data.slice(0, split)));
+      copies.push(JSON.parse(data.slice(split + 1)));
     },
   };
   ctx.top = ctx.self = ctx.window = ctx;
@@ -93,10 +96,13 @@ function editor({ origin = 'https://excalidraw.com', standalone = true, lang = '
     files,
     badge,
     events,
+    ack(index, ok = true) {
+      ctx.control.ack(ok, receipts[index]);
+    },
     capture(ok = true) {
       const count = copies.length;
       events.pagehide();
-      if (copies.length > count) ctx.control.ack(ok);
+      if (copies.length > count) this.ack(count, ok);
     },
     draw(ok = true) {
       elements.push({ type: 'rectangle', id: String(elements.length), version: 1 });
@@ -195,4 +201,61 @@ test('only images referenced by the live scene enter the recovery copy', () => {
   e.elements.push({ id: 'i', type: 'image', fileId: 'image', version: 1 });
   e.capture();
   assert.deepEqual(e.copies[0].files, { image: e.files.image });
+});
+test('a late partial receipt cannot authorize a named save of the complete revision', async () => {
+  const e = editor();
+  e.draw();
+  await e.manual();
+  e.elements.push({ id: 'i', type: 'image', fileId: 'image', version: 1 });
+  e.events.pagehide();
+  await e.advance(1900);
+  assert.deepEqual(e.copies[1].files, {});
+  e.files.image = { dataURL: 'data:image/png;base64,AA==' };
+  e.events.pagehide();
+  e.ack(1);
+  await e.advance(3000);
+  assert.deepEqual(e.writes, [1]);
+  assert.deepEqual(e.copies[2].files, e.files);
+  e.ack(2);
+  await e.advance(3000);
+  assert.deepEqual(e.writes, [1, 2]);
+});
+test('window close submits the final edit even before the prior receipt arrives', () => {
+  const e = editor();
+  e.elements.push({ id: 'a', type: 'rectangle', version: 1 });
+  e.events.beforeunload();
+  e.elements[0].version++;
+  e.events.pagehide();
+  assert.equal(e.copies.length, 2);
+  assert.equal(e.copies[1].elements[0].version, 2);
+  e.ack(1);
+  e.ack(0, false);
+  assert.equal(e.badge.textContent, 'Recovery copy ✓');
+});
+test('a failed complete write cannot inherit a prior success for the same revision', async () => {
+  const e = editor();
+  e.draw();
+  await e.manual();
+  e.draw();
+  e.elements.length = 0;
+  e.capture();
+  e.draw(false);
+  assert.match(e.badge.textContent, /failed/);
+  await e.advance(3000);
+  assert.deepEqual(e.writes, [1]);
+});
+test('a cross-tab change during a manual save prevents rearming after metadata arrives', async () => {
+  const e = editor();
+  e.draw();
+  const original = e.file.getFile;
+  e.file.getFile = async () => {
+    e.file.getFile = original;
+    e.events.storage({ key: 'excalidraw' });
+    return { lastModified: e.file.modified, size: 10 };
+  };
+  await e.manual();
+  e.draw();
+  await e.advance(3100);
+  assert.deepEqual(e.writes, [1]);
+  assert.equal(e.copies.length, 2);
 });

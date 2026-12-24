@@ -14,6 +14,6 @@ x-project-knowledge:
 
 # Preserve unsaved work
 
-A user who draws and accidentally closes the window must be able to reopen the latest confirmed copy without having pressed Ctrl+S. A second confirmed edit should leave the preceding copy available. Loss of edits since the latest acknowledgment remains possible.
+A user who draws and accidentally closes the window must be able to reopen the latest confirmed copy without having pressed Ctrl+S. Keep the preceding snapshot in the same folder, giving priority to the last complete drawing if images are missing from later snapshots. Loss of edits since the latest acknowledgment remains possible.
 
 Pausing automatic writes to the selected file must leave recovery enabled. If a conflict is detected, keep the external version untouched and offer Save As. Clearing a nonempty canvas must preserve the last nonempty recovery copy.

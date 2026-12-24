@@ -21,11 +21,11 @@ A crash or accidental close can happen before the user chooses a filename. Brows
 
 ## Decision
 
-Start recovery on the first nonempty local scene. Sync a temporary file, retain the prior snapshot through a hard link, then rename the new file into place and sync the directory. Acknowledge the write only after success. Ignore an empty canvas. Start a separate folder if the writer detects an external change or a scene with no shared element IDs.
+Start recovery on the first nonempty local scene. Sync a temporary file, retain the prior snapshot through a hard link unless that would displace a complete copy with an incomplete one, then rename the new file into place and sync the directory. Acknowledge the write only after success. Ignore an empty canvas. Start a separate folder if the writer detects an external change or a scene with no shared element IDs.
 
 ## Consequences
 
-Users can open the latest snapshot or, after another successful write in the same folder, the preceding one. Edits since the last confirmation may be lost. Missing images can leave a partial snapshot. The filesystem must support hard links, rename and directory sync. Old session folders consume disk space until removed.
+Users can open the latest snapshot or, after another successful write in the same folder, the previous one. During a run of partial updates the previous slot keeps the last complete drawing if one exists. Edits since the last confirmation may be lost. Missing images can leave a partial snapshot. The filesystem must support hard links, rename and directory sync. Old session folders consume disk space until removed.
 
 ## Evidence
 

@@ -13,7 +13,8 @@ module.exports = function install(key, binding, lang) {
   delete window[binding];
   const control = (window[key] = {});
   const el = lang === 'el';
-  let tries = 0;
+  let tries = 0,
+    sequence = 0;
   // Only the standalone editor has this component. Never inspect other pages.
   function findEditor() {
     const root =
@@ -39,16 +40,16 @@ module.exports = function install(key, binding, lang) {
     const save = actions?.saveToActiveFile?.perform;
     let active = null,
       manual = 0,
+      generation = 0,
       busy = false,
       paused = false,
       conflict = false;
     let submitted = '',
       confirmed = '',
-      saving = '',
       changed = true,
       changedAt = 0;
     let timer,
-      pending = false,
+      pending = 0,
       issue = false,
       lastCheck = 0,
       missingSince = 0,
@@ -133,11 +134,15 @@ module.exports = function install(key, binding, lang) {
       api.setToast?.({ message, duration: 6000 });
     }
     function disarm() {
+      generation++;
       active = null;
       conflict = false;
       paused = false;
     }
-    function capture() {
+    function missingImage(els, files) {
+      return els.some((e) => e.fileId && !files[e.fileId]?.dataURL);
+    }
+    function capture(closing = false) {
       if (api.isDestroyed) return;
       clearTimeout(timer);
       timer = null;
@@ -155,61 +160,56 @@ module.exports = function install(key, binding, lang) {
         partial = false;
         missingSince = 0;
         submitted = confirmed = '';
+        pending = 0;
         if (active?.hadContent) disarm();
         status();
         return;
       }
       const rev = revision(els, s);
-      if (rev !== submitted || partial) {
-        const source = api.getFiles(),
-          files = Object.create(null);
-        let missing = false;
+      const source = api.getFiles();
+      const missing = missingImage(els, source);
+      if (missing) {
+        if (!missingSince) missingSince = Date.now();
+        changed = true;
+        if (!closing && !document.hidden && Date.now() - missingSince < 1800) return;
+      } else missingSince = 0;
+      if (rev !== submitted || missing !== partial) {
+        const files = Object.create(null);
         for (const e of els) {
-          if (e.fileId) {
-            if (!source[e.fileId]?.dataURL) {
-              missing = true;
-              continue;
-            }
-            files[e.fileId] = source[e.fileId];
-          }
+          if (e.fileId && source[e.fileId]?.dataURL) files[e.fileId] = source[e.fileId];
         }
-        if (missing) {
-          if (!missingSince) missingSince = Date.now();
-          changed = true;
-          if (!document.hidden && Date.now() - missingSince < 1800) return;
-          if (partial && rev === submitted) return;
-        } else missingSince = 0;
         partial = missing;
         changedAt = Date.now();
         submitted = rev;
+        confirmed = '';
         if (active) active.hadContent = true;
-        transmit(els, s, files, rev);
+        transmit(els, s, files);
       }
       status();
     }
-    function transmit(els, s, files, rev) {
-      if (pending) {
-        changed = true;
-        return;
-      }
-      saving = rev;
-      pending = true;
+    function transmit(els, s, files) {
+      // Images can finish loading without a revision change. Match receipts to
+      // individual transmissions, including a final capture during pagehide.
+      pending = ++sequence;
       send(
-        JSON.stringify({
-          type: 'excalidraw',
-          version: 2,
-          source: 'https://excalidraw.com',
-          elements: els,
-          appState: settings(s),
-          files,
-        }),
+        pending +
+          '\n' +
+          JSON.stringify({
+            type: 'excalidraw',
+            version: 2,
+            source: 'https://excalidraw.com',
+            elements: els,
+            appState: settings(s),
+            files,
+          }),
       );
     }
-    control.ack = (ok) => {
-      pending = false;
+    control.ack = (ok, receipt) => {
+      if (!pending || receipt !== pending) return;
+      pending = 0;
       issue = !ok;
-      if (ok) confirmed = saving;
-      if (!ok || submitted !== saving) {
+      if (ok && !partial) confirmed = submitted;
+      if (!ok) {
         submitted = '';
         changed = true;
       }
@@ -220,7 +220,7 @@ module.exports = function install(key, binding, lang) {
       if (!timer) timer = setTimeout(capture, Math.max(100, 550 - (Date.now() - lastCheck)));
     }
     function finish() {
-      if (!api.isDestroyed) capture();
+      if (!api.isDestroyed) capture(true);
     }
     const meta = async (h) => {
       const f = await h.getFile();
@@ -231,18 +231,21 @@ module.exports = function install(key, binding, lang) {
       const original = action.perform;
       action.perform = async function (...args) {
         manual++;
+        const attempt = ++generation;
         try {
           const s = api.getAppState(),
             els = api.getSceneElements(),
             rev = revision(els, s);
           const result = await original.apply(this, args);
           const file = result?.appState?.fileHandle;
-          if (file) {
+          if (file && attempt === generation) {
             const same = active?.file === file && paused;
             disarm();
+            const activation = generation;
             if (file.kind === 'file' && /\.excalidraw$/i.test(file.name) && local(s)) {
               try {
                 const fingerprint = await meta(file);
+                if (activation !== generation || !local(api.getAppState())) return result;
                 active = { file, fingerprint, rev, hadContent: !!els.length };
                 paused = same;
               } catch {
@@ -322,7 +325,19 @@ module.exports = function install(key, binding, lang) {
         }
         const s = api.getAppState(),
           els = api.getSceneElements();
-        if (!safeToWrite(a, s) || !els.length || revision(els, s) !== rev) return;
+        if (
+          !safeToWrite(a, s) ||
+          pending ||
+          issue ||
+          partial ||
+          confirmed !== rev ||
+          submitted !== rev ||
+          Date.now() - changedAt < 2000 ||
+          !els.length ||
+          revision(els, s) !== rev ||
+          missingImage(els, api.getFiles())
+        )
+          return;
         const result = await save.call(
           actions.saveToActiveFile,
           api.getSceneElementsIncludingDeleted(),

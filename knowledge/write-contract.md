@@ -27,12 +27,14 @@ The browser submits JSON scenes to Node over a private pipe. Node chooses the re
 ## Invariants
 
 - Reject empty or invalid recovery scenes. A deliberate clear does not silently erase the last copy.
-- Acknowledge successful writes only after the writer returns. A missing image makes a copy partial and blocks automatic primary writes.
+- Match each acknowledgment to its transmission. Only a successful receipt for the latest complete snapshot allows an automatic primary write. A missing referenced image makes a copy partial, even when the element revision is unchanged.
 - Opening a file alone does not arm in-place autosave. A successful manual save to a local `.excalidraw` file is required for the session.
 
 ## Operations
 
-Sync a temporary file before rotating the last full file into the previous slot and renaming the new one. After a successful manual save and an idle interval, check the selected handle, permission, scene revision, file size and modification time before invoking the editor's save action.
+Sync a temporary file before replacing the latest snapshot. Rotate the old latest snapshot into the previous slot unless doing so would replace a complete copy with a partial one. Until the first complete snapshot, both slots can be partial. A final capture can be sent while another write awaits acknowledgment. Ignore outdated receipts.
+
+After a successful manual save and an idle interval, check the selected handle, permission, scene revision, file size and modification time before invoking the editor's save action.
 
 ## Failure semantics
 

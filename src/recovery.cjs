@@ -44,6 +44,7 @@ class Recovery {
     this.latest = path.join(this.directory, this.names[0]);
     this.previous = path.join(this.directory, this.names[1]);
     this.lastId = this.prevId = null;
+    this.latestComplete = this.previousComplete = false;
   }
   write(raw) {
     const doc = JSON.parse(raw);
@@ -58,6 +59,9 @@ class Recovery {
       throw Error('Invalid scene');
     }
     const ids = new Set(doc.elements.map((e) => e.id));
+    const complete = doc.elements.every(
+      (e) => e.isDeleted || !e.fileId || !!doc.files?.[e.fileId]?.dataURL,
+    );
     if (
       !this.directory ||
       !doc.elements.some((e) => this.ids?.has(e.id)) ||
@@ -65,7 +69,8 @@ class Recovery {
       identity(this.previous) !== this.prevId
     )
       this.start();
-    this.ids = ids;
+    // Keep the last complete drawing if several partial revisions arrive in a row.
+    const rotate = this.lastId && (this.latestComplete || !this.previousComplete);
     const tmp = path.join(this.directory, '.new-' + randomUUID());
     const back = tmp + '-old';
     const fd = fs.openSync(tmp, 'wx', 0o600);
@@ -76,14 +81,19 @@ class Recovery {
       } finally {
         fs.closeSync(fd);
       }
-      if (this.lastId) {
+      if (rotate) {
         fs.linkSync(this.latest, back);
         fs.renameSync(back, this.previous);
         flushDirectory(this.directory);
       }
       fs.renameSync(tmp, this.latest);
       flushDirectory(this.directory);
-      this.prevId = this.lastId;
+      if (rotate) {
+        this.prevId = this.lastId;
+        this.previousComplete = this.latestComplete;
+      }
+      this.ids = ids;
+      this.latestComplete = complete;
       this.lastId = identity(this.latest);
     } finally {
       for (const file of [tmp, back]) {

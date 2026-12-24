@@ -13,7 +13,7 @@ x-project-knowledge:
 
 # Recovery source inventory
 
-Baseline [v0.1.0](https://github.com/ktogias/excaliguard/tree/db16f0dba3379db22288c833b2304c0135a656aa) was published on 2026-12-24. The repository owner maintains these sources. Review changes against the checked-out revision.
+Baseline [v0.1.0](https://github.com/ktogias/excaliguard/tree/db16f0dba3379db22288c833b2304c0135a656aa) was published on 2026-12-24. The repository owner maintains these sources. Review changes against the checked-out revision. The current branch adds per-write receipts, retention of the last complete snapshot during partial writes, and stricter launcher matching after that release.
 
 | Question | Implementation | Evidence |
 | --- | --- | --- |

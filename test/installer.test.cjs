@@ -72,3 +72,21 @@ test('reject symlinked desktop files and unsafe command paths', (t) => {
   assert.throws(() => inspect(dirs), /regular file/);
   assert.throws(() => desktop(original, dirs, '/tmp/a\nExec=bad', '/bin/xdg-open'), /Unsupported/);
 });
+test('profile ownership checks compare complete desktop arguments and the primary entry', (t) => {
+  const { dirs, original, config } = fixture(t);
+  for (const other of [
+    original.replace(dirs.profile, dirs.profile + ' Other'),
+    original.replace('=Default', '=Other'),
+    original.replace('--app-id=', '--user-data-dir=/other --app-id='),
+  ]) {
+    assert.equal(originalFor(other, dirs.profile), false);
+  }
+  installHelper(dirs, original, config, '/usr/bin/xdg-open');
+  const current = fs.readFileSync(dirs.entry, 'utf8');
+  const extra = current.split('\n').find((line) => line.startsWith('Exec='));
+  fs.writeFileSync(
+    dirs.entry,
+    original.replace(dirs.profile, '/other') + '[Desktop Action Other]\n' + extra,
+  );
+  assert.throws(() => inspect(dirs), /Another Chrome profile/);
+});

@@ -8,7 +8,7 @@ Open **Excalidraw → Open recovery folder** from the desktop launcher's context
 2. Check that the drawing and its images are complete.
 3. Use **Ctrl+Shift+S** to save your recovered drawing under a new name outside the recovery folder.
 
-If a newer copy is incomplete, check older folders before continuing. A crash can lose changes made since the last confirmed write.
+If images are missing from Latest, check Previous for the last complete copy in the same folder. If no complete scene was ever saved there, check older folders. A crash can lose changes made since the last confirmed write.
 
 ## No status indicator
 

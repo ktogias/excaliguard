@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Keep the last complete drawing during consecutive partial saves.
+- Match receipts to individual snapshots and submit final edits during window close.
+- Check the primary launcher and complete profile arguments before changing a desktop entry.
+- Add project-wide Gnostoa checks and document recovery and file writes.
+
 ## 0.1.0 — 2026-12-24
 
 First public release of ExcaliGuard for Linux.

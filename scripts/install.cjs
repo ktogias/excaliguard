@@ -64,13 +64,25 @@ function quote(value) {
   if (/[\x00-\x1f"\\$`]/.test(value)) throw Error('Unsupported character in desktop path.');
   return '"' + value.replaceAll('%', '%%') + '"';
 }
+function primaryCommand(text) {
+  const section = text?.split(/^\[Desktop Entry\]\s*$/m)[1]?.split(/^\[/m)[0];
+  const lines = section?.split('\n').filter((row) => row.startsWith('Exec='));
+  if (lines?.length !== 1) return [];
+  // Match whole arguments even when Chrome quotes paths containing spaces.
+  const args = lines[0].slice(5).match(/"[^"]*"|[^\s]+/g) || [];
+  return args.map((arg) => arg.replace(/^"([^"]*)"$/, '$1').replaceAll('%%', '%'));
+}
 function originalFor(text, profile) {
-  const line = text?.split('\n').find((row) => row.startsWith('Exec='));
-  if (!line) return false;
-  const args = line.replaceAll('"', '').split(' ');
+  const args = primaryCommand(text);
+  function matches(flag, value, optional = false) {
+    const options = args.filter((arg) => arg === flag || arg.startsWith(flag + '='));
+    if (!options.length) return optional;
+    return options.length === 1 && options[0] === flag + '=' + value;
+  }
   return (
-    args.includes('--app-id=' + appId) &&
-    (' ' + line.replaceAll('"', '') + ' ').includes(' --user-data-dir=' + profile + ' ')
+    matches('--app-id', appId) &&
+    matches('--user-data-dir', profile) &&
+    matches('--profile-directory', 'Default', true)
   );
 }
 function desktop(original, dirs, root, opener) {
@@ -102,14 +114,12 @@ function inspect(dirs) {
     stock = readFile(original);
   if (stock !== null && !originalFor(stock, profile))
     throw Error('Unrecognized launcher backup. No changes made.');
+  const args = primaryCommand(current);
   const managed =
     stock !== null &&
-    current
-      ?.split('\n')
-      .some(
-        (line) =>
-          line.startsWith('Exec=') && line.includes(quote(path.join(dest, 'launch.cjs')) + ' %U'),
-      );
+    args.length === 3 &&
+    args[1] === path.join(dest, 'launch.cjs') &&
+    args[2] === '%U';
   if (current !== null && !managed && !originalFor(current, profile))
     throw Error('Another Chrome profile owns ' + entry + '. Its launcher will not be overwritten.');
   if (fs.existsSync(dest) && stock === null)
