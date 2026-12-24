@@ -20,13 +20,17 @@ If it is still missing, save with Ctrl+S, close the dedicated app and run `./ins
 
 Chrome can use the same desktop filename for different profiles. The installer stops to avoid replacing an unrelated shortcut. Preserve your existing drawings and launcher. Review which installation you want to keep before making any changes. Removing a Chrome profile can permanently erase its browser data.
 
+## Installer asks you to close Excalidraw
+
+Close every window of the dedicated app and retry. After a crash the installer ignores Chrome's leftover lock if the recorded process has ended. If the message remains, open and close Excalidraw once so Chrome can replace the lock.
+
 ## Installer reports an invalid or missing helper configuration
 
-The installer leaves the launcher and files untouched if it cannot validate an existing marked helper's `config.json`. Preserve the helper directory, launcher backup, profile and recovery copies. Correct the configuration from a known good backup or ask for help rather than removing the profile. For a recognized older installation, including the original prototype with matching helper files and launcher backup, upgrading or uninstalling works even if the former absolute `node`, `nodejs` or versioned Node executable is gone. Unknown executable names are not accepted without a match to the current Node executable.
+The installer leaves the launcher and files untouched if it cannot validate an existing marked helper's `config.json`. Preserve the helper directory, launcher backup, profile and recovery copies. You can still run `./install.sh --uninstall` if the launcher and its backup are recognized. It restores Chrome's launcher and keeps the helper files in a `.removed-` folder, because the damaged configuration may be the only record of a custom recovery path. To repair the installation instead, correct the configuration from a known good backup or ask for help rather than removing the profile. For a recognized older installation, including the original prototype with matching helper files and launcher backup, upgrading or uninstalling works even if the former absolute `node`, `nodejs` or versioned Node executable is gone. Unknown executable names are not accepted without a match to the current Node executable.
 
 ## Recovery failed or an image is missing
 
-Manually save with Ctrl+S. Check available disk space and permissions. Recovery needs a local filesystem that supports hard links and directory syncing. An incomplete image may still be loading. Wait for the partial recovery warning to clear before relying on the copy.
+Manually save with Ctrl+S. Check available disk space and permissions. Recovery needs a local filesystem that supports hard links and directory syncing. An incomplete image may still be loading. Wait for the partial recovery warning to clear before relying on the copy. Automatic writes to the named file wait too. If an image never loads, delete it from the canvas or insert it again.
 
 ## The file changed on disk
 

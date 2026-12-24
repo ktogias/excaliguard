@@ -10,7 +10,7 @@ const install = require('../src/page.cjs');
 function editor({ origin = 'https://excalidraw.com', standalone = true, lang = 'en' } = {}) {
   let now = 10000,
     tick;
-  const badge = { style: {}, isConnected: true };
+  const badge = { style: {}, isConnected: true, setAttribute() {} };
   const events = {},
     writes = [],
     copies = [],
@@ -27,12 +27,14 @@ function editor({ origin = 'https://excalidraw.com', standalone = true, lang = '
       return this.permission;
     },
     async getFile() {
-      return { lastModified: this.modified, size: 10 };
+      const content = this.content;
+      return { lastModified: this.modified, size: 10, text: async () => content };
     },
   };
   const save = {
     async perform(list, s) {
       writes.push(list.length);
+      file.content = JSON.stringify({ elements: list });
       file.modified++;
       return { appState: { fileHandle: file } };
     },
@@ -88,6 +90,7 @@ function editor({ origin = 'https://excalidraw.com', standalone = true, lang = '
     ctx,
   );
   return {
+    ctx,
     state,
     doc,
     app,
@@ -259,7 +262,7 @@ test('a cross-tab change during a manual save prevents rearming after metadata a
   e.file.getFile = async () => {
     e.file.getFile = original;
     e.events.storage({ key: 'excalidraw' });
-    return { lastModified: e.file.modified, size: 10 };
+    return original.call(e.file);
   };
   await e.manual();
   e.draw();
@@ -404,5 +407,79 @@ test('clear and redraw change events within one capture interval invalidate pend
     e.draw();
     await e.advance(3100);
     assert.deepEqual(e.writes, [2, 1, 2]);
+  }
+});
+
+test('failed writes back off, and closing still submits immediately', async () => {
+  const e = editor();
+  e.draw(false);
+  const start = e.copies.length;
+  for (let i = 0; i < 120; i++) {
+    const count = e.copies.length;
+    await e.advance(500);
+    if (e.copies.length > count) e.ack(e.copies.length - 1, false);
+  }
+  const retries = e.copies.length - start;
+  assert.ok(retries >= 5 && retries <= 10, 'one minute of failures made ' + retries + ' retries');
+  const count = e.copies.length;
+  e.capture();
+  assert.equal(e.copies.length, count + 1);
+  assert.equal(e.badge.textContent, 'Recovery copy ✓');
+  e.draw();
+  assert.equal(e.badge.textContent, 'Recovery copy ✓');
+});
+test('a missing receipt is reported and the scene is submitted again', async () => {
+  const e = editor();
+  e.elements.push({ id: 'a', type: 'rectangle', version: 1 });
+  e.events.pagehide();
+  await e.advance(29000);
+  assert.equal(e.copies.length, 1);
+  await e.advance(1500);
+  assert.match(e.badge.textContent, /failed/);
+  await e.advance(1000);
+  assert.equal(e.copies.length, 2);
+  e.ack(0);
+  assert.match(e.badge.textContent, /failed/, 'the abandoned receipt stays invalid');
+  e.ack(1);
+  assert.equal(e.badge.textContent, 'Recovery copy ✓');
+});
+test('a recovery failure stays visible in zen mode and clears with the canvas', () => {
+  const e = editor();
+  e.state.zenModeEnabled = true;
+  e.draw();
+  assert.equal(e.badge.hidden, true);
+  e.draw(false);
+  assert.equal(e.badge.hidden, false);
+  e.elements.length = 0;
+  e.capture();
+  assert.equal(e.badge.hidden, true);
+});
+test('another program writing right after a save is a conflict, not a new baseline', async () => {
+  const external = JSON.stringify({ elements: [{ id: 'theirs', type: 'rectangle', version: 1 }] });
+  for (const manual of [true, false]) {
+    const e = editor();
+    e.draw();
+    if (!manual) {
+      await e.manual();
+      e.draw();
+    }
+    const original = e.file.getFile;
+    let reads = 0;
+    e.file.getFile = async function () {
+      // An automatic save reads metadata once before writing.
+      if (++reads === (manual ? 1 : 2)) {
+        this.modified++;
+        this.content = external;
+      }
+      return original.call(this);
+    };
+    if (manual) await e.manual();
+    else await e.advance(2100);
+    const count = e.writes.length;
+    assert.match(e.badge.textContent, /File changed/);
+    e.draw();
+    await e.advance(3100);
+    assert.equal(e.writes.length, count);
+    assert.equal(e.file.content, external);
   }
 });

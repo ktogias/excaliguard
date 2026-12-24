@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { appId } = require('../src/app.cjs');
+const { spawn, spawnSync } = require('node:child_process');
+const { appId, stop } = require('../src/app.cjs');
 const {
   settings,
   inspect,
@@ -181,4 +182,67 @@ test('malformed or invalid managed configuration fails closed with a specific di
   fs.rmSync(configFile);
   assert.throws(() => inspect(dirs), /Missing helper config\.json/);
   assert.equal(fs.readFileSync(dirs.entry, 'utf8'), current);
+});
+
+test('a stale Chrome socket blocks only while its recorded process may be running', (t) => {
+  const { dirs } = fixture(t);
+  const lock = path.join(dirs.profile, 'SingletonLock');
+  fs.writeFileSync(path.join(dirs.profile, 'SingletonSocket'), '');
+  const gone = spawnSync(process.execPath, ['-e', '']).pid;
+  for (const [target, blocked] of [
+    [os.hostname() + '-' + process.pid, true],
+    ['another-host-' + gone, true],
+    [os.hostname() + '-unknown', true],
+    [os.hostname() + '-' + gone, false],
+  ]) {
+    fs.rmSync(lock, { force: true });
+    fs.symlinkSync(target, lock);
+    if (blocked) assert.throws(() => inspect(dirs), /Close the dedicated/, target);
+    else assert.equal(inspect(dirs).managed, false);
+  }
+});
+test('uninstall restores the verified launcher despite a damaged configuration', (t) => {
+  for (const damage of [
+    (file) => fs.writeFileSync(file, '{'),
+    (file) => fs.rmSync(file),
+  ]) {
+    const { dirs, original, config } = fixture(t);
+    installHelper(dirs, original, config, '/usr/bin/xdg-open');
+    const current = fs.readFileSync(dirs.entry, 'utf8');
+    damage(path.join(dirs.dest, 'config.json'));
+    assert.throws(() => inspect(dirs), /helper config\.json/);
+    fs.writeFileSync(dirs.entry, current.replace(process.execPath, '/other/executable'));
+    assert.throws(() => inspect(dirs, true), /Another Chrome profile/);
+    fs.writeFileSync(dirs.entry, current);
+    uninstall(dirs, inspect(dirs, true));
+    assert.equal(fs.readFileSync(dirs.entry, 'utf8'), original);
+    assert.ok(!fs.existsSync(dirs.dest));
+    const kept = fs.readdirSync(dirs.base).filter((name) => name.startsWith('.removed-'));
+    assert.equal(kept.length, 1, 'keep damaged configuration for the user');
+  }
+});
+test('only the primary desktop group reaches the managed launcher', (t) => {
+  const { dirs, original, config } = fixture(t);
+  const text = desktop(
+    '#!/usr/bin/env xdg-open\n' + original + '\n[X-Other]\nExec=/other\n',
+    dirs, config.root, '/usr/bin/xdg-open',
+  );
+  assert.ok(text.startsWith('#!/usr/bin/env xdg-open\n[Desktop Entry]\n'));
+  assert.doesNotMatch(text, /X-Other|\/other/);
+  assert.equal(text.match(/^Exec=/gm).length, 2);
+});
+test('settings require an absolute home directory', () => {
+  assert.throws(() => settings({ HOME: 'relative', XDG_DATA_HOME: '/data' }), /HOME must be absolute/);
+});
+test('a browser that ignores termination is killed and releases its pipes', async (t) => {
+  const stdio = ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'];
+  const code = "process.on('SIGTERM', () => {}); require('fs').writeSync(4, 'x'); setInterval(() => {}, 1000)";
+  const child = spawn(process.execPath, ['-e', code], { stdio });
+  t.after(() => child.kill('SIGKILL'));
+  await new Promise((resolve) => child.stdio[4].once('data', resolve));
+  assert.equal(await stop(child, 200), false);
+  assert.equal(child.signalCode, 'SIGKILL');
+  assert.ok(child.stdio[3].destroyed && child.stdio[4].destroyed);
+  const quick = spawn(process.execPath, ['-e', ''], { stdio });
+  assert.equal(await stop(quick), true);
 });

@@ -31,6 +31,25 @@ test('normal browser handoff closes cleanly, discovery failures notify', async (
   assert.deepEqual(b.warnings, ['connection']);
   b.incoming.end();
 });
+test('split packets are reassembled and attach timeouts are reported', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { sent, reply, incoming, warnings } = stub();
+  await reply({ id: 1, result: {} });
+  const packet = JSON.stringify({
+    method: 'Target.targetCreated',
+    params: { targetInfo: { type: 'page', targetId: 'main', url: 'https://excalidraw.com/' } },
+  });
+  for (const part of [packet.slice(0, 9), packet.slice(9, 40), packet.slice(40) + '\0{"id"', ':99}\0']) {
+    incoming.write(part);
+    await tick();
+  }
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].method, 'Target.attachToTarget');
+  t.mock.timers.tick(15000);
+  await tick();
+  assert.deepEqual(warnings, ['connection']);
+  incoming.end();
+});
 test('only attach to the official site and skip iframes or isolated worlds', async () => {
   const { sent, reply, documents, incoming } = stub();
   await reply({ id: 1, result: {} });

@@ -30,8 +30,9 @@ installation records its Node executable in the helper configuration. Older
 marked installations without that field can migrate when the original launcher backup
 for that profile, launcher marker, exact helper command and installed runtime
 layout match, even if a version-managed Node executable has moved. Invalid or missing
-configuration in a marked installation stops inspection; it does not authorize
-overwriting the launcher.
+configuration in a marked installation stops an update; it does not authorize
+overwriting the launcher. Uninstall may still restore the verified stock launcher
+when the same identity and layout checks pass, and keeps the damaged helper files.
 
 ## Evidence
 

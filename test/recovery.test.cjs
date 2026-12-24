@@ -203,6 +203,63 @@ test('failed replacement of an acknowledged partial retains both confirmed parti
   assert.ok(retained().includes(partial('b')));
   assert.equal(read(previous), scene('a'));
 });
+test('persistent directory sync failures do not accumulate recovery folders', (t) => {
+  for (const rootFails of [true, false]) {
+    const r = setup(t);
+    const open = fs.openSync, sync = fs.fsyncSync;
+    const targets = new Map();
+    let failing = true;
+    const mocks = [
+      t.mock.method(fs, 'openSync', (...args) => {
+        const fd = open(...args);
+        targets.set(fd, args[0]);
+        return fd;
+      }),
+      t.mock.method(fs, 'fsyncSync', (fd) => {
+        if (failing && fs.fstatSync(fd).isDirectory() && (targets.get(fd) === r.root) === rootFails)
+          throw Error('sync unsupported');
+        return sync(fd);
+      }),
+    ];
+    for (let i = 0; i < 5; i++) assert.throws(() => r.write(scene('a', String(i))), /sync unsupported/);
+    assert.equal(fs.readdirSync(r.root).length, rootFails ? 0 : 1);
+    failing = false;
+    r.write(scene('a'));
+    r.write(scene('a', 'b'));
+    assert.equal(fs.readdirSync(r.root).length, 1);
+    assert.equal(read(r.previous), scene('a'));
+    for (const mock of mocks) mock.mock.restore();
+  }
+});
+test('an unconfirmed first copy edited elsewhere is left in place', (t) => {
+  const r = setup(t);
+  const sync = fs.fsyncSync;
+  let directories = 0;
+  t.mock.method(fs, 'fsyncSync', (fd) => {
+    if (fs.fstatSync(fd).isDirectory() && ++directories === 2) throw Error('final sync');
+    return sync(fd);
+  });
+  assert.throws(() => r.write(scene('a')), /final sync/);
+  const first = r.latest;
+  fs.writeFileSync(first, 'changed elsewhere');
+  r.write(scene('a'));
+  assert.notEqual(r.latest, first);
+  assert.equal(read(first), 'changed elsewhere');
+});
+test('usage counts session files without following links', async (t) => {
+  const r = setup(t);
+  r.write(scene('a'));
+  r.write(scene('a', 'b'));
+  fs.symlinkSync(r.latest, path.join(r.directory, 'link'));
+  fs.symlinkSync(r.directory, path.join(r.root, 'folder link'));
+  fs.writeFileSync(path.join(r.root, 'unrelated'), 'x');
+  assert.equal(await Recovery.usage(r.root), scene('a').length + scene('a', 'b').length);
+});
+test('oversized scenes are rejected before parsing', (t) => {
+  const r = setup(t);
+  assert.throws(() => r.write({ length: 2 ** 28 + 1 }), /too large/);
+  assert.equal(fs.existsSync(r.root), false);
+});
 test('failed first write retries in the same still-empty session', (t) => {
   const r = setup(t);
   const write = fs.writeFileSync;

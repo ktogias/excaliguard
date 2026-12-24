@@ -3,6 +3,7 @@ const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { fileURLToPath } = require('node:url');
 const connect = require('./controller.cjs');
+const Recovery = require('./recovery.cjs');
 const { appId, start } = require('./app.cjs');
 const { lang, chrome, root } = require('./config.json');
 const profile = path.resolve(__dirname, '..', 'chrome');
@@ -15,6 +16,8 @@ const messages =
           'Χρησιμοποίησε Ctrl+S για το κύριο αρχείο. Η ανάκτηση παραμένει ενεργή.',
         disk: 'Αποτυχία εγγραφής αντιγράφου ανάκτησης. Αποθήκευσε με Ctrl+S.',
         connection: 'Η ανάκτηση δεν συνδέθηκε. Αποθήκευσε με Ctrl+S.',
+        space:
+          'Τα αντίγραφα ανάκτησης ξεπερνούν τα 2 GiB. Έλεγξε και διάγραψε όσους παλιούς φακέλους δεν χρειάζεσαι.',
         launch: 'Δεν ήταν δυνατή η εκκίνηση της εφαρμογής.',
       }
     : {
@@ -22,6 +25,7 @@ const messages =
         'named-unavailable': 'Use Ctrl+S for the main file. Recovery remains active.',
         disk: 'Could not write a recovery copy. Save manually with Ctrl+S.',
         connection: 'Recovery disconnected. Save manually with Ctrl+S.',
+        space: 'Recovery copies exceed 2 GiB. Review and delete old folders you no longer need.',
         launch: 'Could not start the application.',
       };
 const warnings = new Set();
@@ -51,3 +55,10 @@ browser.on('exit', (code) => {
   if (code) notify('launch');
 });
 connect(browser, root, notify, lang);
+// Never delete drawings automatically. Only report when old copies add up.
+Recovery.usage(root).then(
+  (bytes) => {
+    if (bytes > 2 * 1024 ** 3) notify('space');
+  },
+  () => {},
+);

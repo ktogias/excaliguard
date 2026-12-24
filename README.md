@@ -51,7 +51,7 @@ The **release** installer contains all runtime files. The smaller `install.sh` i
 
 Right-click the Excalidraw launcher and select **Open recovery folder**, or use the path printed by the installer. By default this is `Excalidraw/Recovery` under your XDG Documents directory. Greek installations use `Excalidraw/Ανάκτηση`.
 
-Open the folder for the affected session. Use **Ctrl+O** to open `Latest.excalidraw` or `Previous.excalidraw`, then **Ctrl+Shift+S** to save a separate file. When images are missing, the previous slot preserves the last complete snapshot in that folder, if available. If present after an interrupted replacement, check any `Last confirmed - <UUID>.excalidraw` (Greek: `Τελευταίο επιβεβαιωμένο - <UUID>.excalidraw`) snapshot. Earlier session folders remain on disk until you remove them.
+Open the folder for the affected session. Use **Ctrl+O** to open `Latest.excalidraw` or `Previous.excalidraw`, then **Ctrl+Shift+S** to save a separate file. When images are missing, the previous slot preserves the last complete snapshot in that folder, if available. If present after an interrupted replacement, check any `Last confirmed - <UUID>.excalidraw` (Greek: `Τελευταίο επιβεβαιωμένο - <UUID>.excalidraw`) snapshot. Earlier session folders remain on disk until you remove them. The app warns at startup when recovery copies exceed 2 GiB.
 
 ## Update or uninstall
 
@@ -70,7 +70,7 @@ For a custom Google Chrome location, set `CHROME_BIN` to an absolute executable 
 
 - The helper runs with the dedicated app. It uses a private Chrome DevTools pipe with no debugging port. The official web app retains its normal network behavior.
 - Files contain editable scene data, including embedded images. Check whether your Documents folder is synchronized by another service. Recovery copies are unencrypted.
-- Live collaboration and view-only mode are excluded. Avoid editing the same file concurrently. The conflict check uses size and modification time and cannot catch every race.
+- Live collaboration and view-only mode are excluded. Avoid editing the same file concurrently. The conflict check uses size and modification time and cannot catch every race. After each save the helper also checks that the file contains the elements it saved.
 - A crash can lose changes since the last confirmed write. Use regular backups. Keep recovery on a local filesystem supporting hard links and directory sync.
 - Chrome and Excalidraw updates may change the integration. If the indicator is missing during editing, save manually and check the [troubleshooting guide](docs/troubleshooting.md).
 

@@ -26,6 +26,9 @@ function identity(p) {
   }
 }
 
+// Bound one snapshot before parsing it. Excalidraw limits each image to a few MB.
+const maxScene = 256 * 1024 * 1024;
+
 // The browser supplies drawing data only. All paths are generated locally.
 class Recovery {
   constructor(root, lang = 'en') {
@@ -40,17 +43,37 @@ class Recovery {
     fs.mkdirSync(this.root, { mode: 0o700, recursive: true });
     const directory = path.join(this.root, stamp());
     fs.mkdirSync(directory, { mode: 0o700 });
-    flushDirectory(this.root);
+    try {
+      flushDirectory(this.root);
+    } catch (e) {
+      // Retries must not accumulate empty folders. rmdir never removes data.
+      try { fs.rmdirSync(directory); } catch { /* Keep the original error. */ }
+      throw e;
+    }
     // Do not mix the new directory with the previous session's paths and
     // identities if creation or the root directory sync fails.
     this.directory = directory;
     this.latest = path.join(directory, this.names[0]);
     this.previous = path.join(directory, this.names[1]);
     this.ids = null;
-    this.lastId = this.prevId = null;
+    this.lastId = this.prevId = this.unconfirmedId = null;
     this.latestComplete = this.previousComplete = false;
   }
+  // Total size of the files directly inside session folders, without following links.
+  static async usage(root) {
+    let total = 0;
+    for (const folder of await fs.promises.readdir(root, { withFileTypes: true })) {
+      if (!folder.isDirectory()) continue;
+      const dir = path.join(root, folder.name);
+      for (const name of await fs.promises.readdir(dir)) {
+        const s = await fs.promises.lstat(path.join(dir, name)).catch(() => null);
+        if (s?.isFile()) total += s.size;
+      }
+    }
+    return total;
+  }
   write(raw) {
+    if (raw.length > maxScene) throw Error('Scene too large');
     const doc = JSON.parse(raw);
     if (
       doc.type !== 'excalidraw' ||
@@ -66,10 +89,14 @@ class Recovery {
     const complete = doc.elements.every(
       (e) => e.isDeleted || (e.fileId ? !!doc.files?.[e.fileId]?.dataURL : e.type !== 'image'),
     );
+    // A fresh folder whose first write failed its final sync holds nothing that
+    // was ever confirmed. Retry there instead of opening a folder per attempt.
+    const latestNow = this.directory && identity(this.latest);
     if (
       !this.directory ||
       (this.ids !== null && !doc.elements.some((e) => this.ids.has(e.id))) ||
-      identity(this.latest) !== this.lastId ||
+      (latestNow !== this.lastId &&
+        (this.lastId !== null || latestNow !== this.unconfirmedId)) ||
       identity(this.previous) !== this.prevId
     )
       this.start();
@@ -102,6 +129,10 @@ class Recovery {
       }
       fs.renameSync(tmp, this.latest);
       replaced = true;
+      if (!this.lastId) {
+        this.unconfirmedId = identity(this.latest);
+        this.ids = ids;
+      }
       flushDirectory(this.directory);
       const latestId = identity(this.latest);
       if (!latestId || latestId === 'other') throw Error('Recovery destination changed');

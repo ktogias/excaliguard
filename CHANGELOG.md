@@ -6,6 +6,11 @@
 - Match receipts to individual snapshots and submit final edits during window close.
 - Check the primary launcher and complete profile arguments before changing a desktop entry.
 - Cancel stale manual-save activation after clearing a nonempty drawing and keep recovery session paths coherent when a new folder cannot be synced.
+- Compare the file's elements with the saved drawing before accepting it as the autosave baseline.
+- Back off after failed recovery writes, report missing receipts and avoid accumulating folders when directory sync fails.
+- Keep recovery failures visible in zen mode, full screen and narrow windows. Warn when recovery copies exceed 2 GiB.
+- Stop an unresponsive Chrome process started by the installer and ignore a lock left by a crashed one.
+- Allow uninstalling with a damaged helper configuration if the launcher and its backup are recognized.
 - Add project-wide Gnostoa checks and document recovery and file writes.
 - Retain the verified tag CI installer and promote it through separately owner-approved draft and publish operations.
 

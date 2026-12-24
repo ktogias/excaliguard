@@ -5,9 +5,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { setTimeout: pause } = require('node:timers/promises');
-const { once } = require('node:events');
 const connect = require('../src/controller.cjs');
-const { start } = require('../src/app.cjs');
+const { start, stop } = require('../src/app.cjs');
 
 async function eventually(fn, ms = 12000) {
   const limit = Date.now() + ms;
@@ -27,7 +26,7 @@ async function run(clearRace = false) {
     ['--headless', '--window-size=1280,800', '--app=https://excalidraw.com/'],
   );
   const errors = [];
-  const done = once(browser, 'exit').catch((err) => errors.push(err.message));
+  browser.on('error', (err) => errors.push(err.message));
   const { call, documents, sessions } = connect(browser, root, (code) => errors.push(code), 'en');
   try {
     const sid = await eventually(() => documents.keys().next().value, 30000);
@@ -112,7 +111,7 @@ async function run(clearRace = false) {
           const handle = await picker();
           const original = handle.getFile.bind(handle);
           handle.getFile = async () => {
-            if (!window.testGateStarted && new Error().stack.includes('at meta')) {
+            if (!window.testGateStarted && new Error().stack.includes('at savedMeta')) {
               window.testGateStarted = true;
               await new Promise((resolve) => { window.releaseTestGate = resolve; });
             }
@@ -208,8 +207,8 @@ async function run(clearRace = false) {
     try {
       await call('Browser.close', {}, undefined, 3000);
     } catch {}
-    await done;
-    fs.rmSync(temp, { recursive: true, force: true });
+    await stop(browser);
+    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 }
 if (process.argv.slice(2).some((arg) => arg !== '--clear-race'))
