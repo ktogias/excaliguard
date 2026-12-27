@@ -42,6 +42,15 @@ fi
 grep -q 'untracked' out
 rm .knowledge-kit/ignored.py
 
+# A directory containing cli.py is not necessarily a separate Git checkout.
+mv .knowledge-kit/.git .knowledge-kit-git-backup
+if sh ci/knowledge check >out 2>&1; then
+    echo 'Non-checkout toolkit was not rejected' >&2
+    exit 1
+fi
+grep -q 'Restore the pinned Gnostoa revision' out
+mv .knowledge-kit-git-backup .knowledge-kit/.git
+
 # A project-root module must not shadow the pinned CLI.
 mkdir tools
 touch tools/__init__.py

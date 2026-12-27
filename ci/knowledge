@@ -9,7 +9,12 @@ export PYTHONPATH="$PWD/.knowledge-kit"
 export PYTHONDONTWRITEBYTECODE=1
 export KNOWLEDGE_KIT_ROOT="$PWD/.knowledge-kit"
 export KNOWLEDGE_KIT_REVISION
-KNOWLEDGE_KIT_REVISION=$(git -C .knowledge-kit rev-parse HEAD)
+if ! toolkit_dir=$(git -C .knowledge-kit rev-parse --show-toplevel 2>/dev/null) ||
+   ! test "$toolkit_dir" = "$(pwd -P)/.knowledge-kit" ||
+   ! KNOWLEDGE_KIT_REVISION=$(git -C .knowledge-kit rev-parse HEAD 2>/dev/null); then
+  echo 'Restore the pinned Gnostoa revision: .knowledge-kit is not a usable Git checkout.' >&2
+  exit 1
+fi
 if ! test "$KNOWLEDGE_KIT_REVISION" = "$(git rev-parse :.knowledge-kit)" ||
    ! git -C .knowledge-kit diff --quiet HEAD --; then
   echo 'Restore the pinned Gnostoa revision and its tracked files before running project checks.' >&2
@@ -21,6 +26,10 @@ untracked=$(git -C .knowledge-kit ls-files --others)
 if test -n "$untracked"; then
   echo 'Remove untracked or ignored files from the pinned Gnostoa checkout before running project checks.' >&2
   exit 1
+fi
+if ! command -v python3 >/dev/null 2>&1; then
+  echo 'Install Python 3 and the pinned toolkit runtime dependencies before running project checks.' >&2
+  exit 2
 fi
 # Do not let a module in the project working directory shadow the toolkit.
 knowledge_cli() { python3 -P -m tools.cli "$@"; }

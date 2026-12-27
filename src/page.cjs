@@ -1,4 +1,4 @@
-module.exports = function install(key, binding, lang) {
+module.exports = function install(key, binding, lang, hasImageData) {
   'use strict';
   if (
     self !== top ||
@@ -136,7 +136,7 @@ module.exports = function install(key, binding, lang) {
           e.version,
           e.versionNonce,
           e.fileId,
-          e.fileId ? !!files[e.fileId]?.dataURL : null,
+          e.fileId ? hasImageData(files[e.fileId]?.dataURL) : null,
         ]),
       ]);
     }
@@ -150,7 +150,7 @@ module.exports = function install(key, binding, lang) {
       paused = false;
     }
     function missingImage(els, files) {
-      return els.some((e) => (e.fileId ? !files[e.fileId]?.dataURL : e.type === 'image'));
+      return els.some((e) => (e.fileId ? !hasImageData(files[e.fileId]?.dataURL) : e.type === 'image'));
     }
     function capture(closing = false) {
       if (api.isDestroyed) return;
@@ -197,7 +197,7 @@ module.exports = function install(key, binding, lang) {
         }
         const files = Object.create(null);
         for (const e of els) {
-          if (e.fileId && source[e.fileId]?.dataURL) files[e.fileId] = source[e.fileId];
+          if (e.fileId && hasImageData(source[e.fileId]?.dataURL)) files[e.fileId] = source[e.fileId];
         }
         partial = missing;
         changedAt = Date.now();

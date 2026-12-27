@@ -29,13 +29,22 @@ function identity(p) {
 // Bound one snapshot (UTF-16 code units) before parsing it. Excalidraw limits each image to a few MB.
 const maxScene = 256 * 1024 * 1024;
 
+// A single syntactic presence check, also injected into the editor context.
+// This is not a decoder: the user still needs to inspect recovered images.
+function hasImageData(dataURL) {
+  if (typeof dataURL !== 'string') return false;
+  const comma = dataURL.indexOf(',');
+  return comma > 0 && /^data:image\/[a-z0-9.+-]+(?:;[^,]+)?$/i.test(dataURL.slice(0, comma)) &&
+    /\S/.test(dataURL.slice(comma + 1));
+}
+
 // The browser supplies drawing data only. All paths are generated locally.
 class Recovery {
   constructor(root, lang = 'en') {
     this.names =
       lang === 'el'
-        ? ['Τελευταίο.excalidraw', 'Προηγούμενο.excalidraw']
-        : ['Latest.excalidraw', 'Previous.excalidraw'];
+        ? ['Τελευταίο.excalidraw', 'Προηγούμενο.excalidraw', 'Τελευταίο επιβεβαιωμένο - ']
+        : ['Latest.excalidraw', 'Previous.excalidraw', 'Last confirmed - '];
     this.root = root;
     this.directory = null;
   }
@@ -87,7 +96,7 @@ class Recovery {
     }
     const ids = new Set(doc.elements.map((e) => e.id));
     const complete = doc.elements.every(
-      (e) => e.isDeleted || (e.fileId ? !!doc.files?.[e.fileId]?.dataURL : e.type !== 'image'),
+      (e) => e.isDeleted || (e.fileId ? hasImageData(doc.files?.[e.fileId]?.dataURL) : e.type !== 'image'),
     );
     // A fresh folder whose first write failed its final sync holds nothing that
     // was ever confirmed. Retry there instead of opening a folder per attempt.
@@ -107,7 +116,7 @@ class Recovery {
     // When Previous is the last complete drawing, keep a separate durable
     // link to the acknowledged partial Latest until its replacement commits.
     const retained = !rotate && this.lastId && path.join(this.directory,
-      (this.names[0] === 'Latest.excalidraw' ? 'Last confirmed - ' : 'Τελευταίο επιβεβαιωμένο - ') +
+      this.names[2] +
       randomUUID() + '.excalidraw');
     let linked = false, replaced = false, committed = false;
     const fd = fs.openSync(tmp, 'wx', 0o600);
@@ -163,4 +172,5 @@ class Recovery {
     }
   }
 }
+Recovery.hasImageData = hasImageData;
 module.exports = Recovery;

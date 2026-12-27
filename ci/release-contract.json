@@ -1,0 +1,6 @@
+{
+  "jobs": ["policy", "fast", "regression (22)", "regression (24)", "merge-candidate"],
+  "uploadJob": "regression (22)",
+  "uploadStep": "Retain verified release artifact",
+  "artifactPrefix": "excaliguard-release-"
+}

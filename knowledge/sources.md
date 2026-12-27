@@ -21,6 +21,6 @@ Baseline [v0.1.0](https://github.com/ktogias/excaliguard/tree/db16f0dba3379db222
 | Which edits may reach a named file? | `src/page.cjs` | `test/page.test.cjs`, `scripts/verify-live.cjs` |
 | What survives a failed rotation? | `src/recovery.cjs` | `test/recovery.test.cjs` |
 | How can a user restore the stock launcher? | `scripts/install.cjs` | `test/installer.test.cjs`, `docs/troubleshooting.md` |
-| Which bytes may be published? | `scripts/bundle.cjs`, `scripts/release.cjs`, `.github/workflows/ci.yml`, `.github/workflows/release-draft.yml` | `test/release.test.cjs`, tag CI artifact and release receipt |
+| Which bytes may be published? | `scripts/bundle.cjs`, `scripts/release.cjs`, `.github/workflows/ci.yml`, `.github/workflows/release-draft.yml` | `ci/release-contract.json`, `ci/check-release-contract.py`, `test/release.test.cjs`, tag CI artifact and release receipt |
 
 Inherited policy and human-verified requirements govern intended behavior. Tests and executable sources show what a revision actually does. Operator guides explain use. Generated context is a navigation aid. Record disagreements for owner review before promoting draft claims.

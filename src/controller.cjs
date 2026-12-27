@@ -68,7 +68,7 @@ function connect(browser, root, notify, lang) {
         JSON.stringify(name) +
         ',' +
         JSON.stringify(lang) +
-        ')';
+        ',(' + Recovery.hasImageData.toString() + '))';
       const result = await call(
         'Runtime.evaluate',
         { expression, contextId, returnByValue: true },

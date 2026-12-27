@@ -51,7 +51,7 @@ The **release** installer contains all runtime files. The smaller `install.sh` i
 
 Right-click the Excalidraw launcher and select **Open recovery folder**, or use the path printed by the installer. By default this is `Excalidraw/Recovery` under your XDG Documents directory. Greek installations use `Excalidraw/Ανάκτηση`.
 
-Open the folder for the affected session. Use **Ctrl+O** to open `Latest.excalidraw` or `Previous.excalidraw`, then **Ctrl+Shift+S** to save a separate file. When images are missing, the previous slot preserves the last complete snapshot in that folder, if available. If present after an interrupted replacement, check any `Last confirmed - <UUID>.excalidraw` (Greek: `Τελευταίο επιβεβαιωμένο - <UUID>.excalidraw`) snapshot. Earlier session folders remain on disk until you remove them. At startup the app logs a warning when recovery copies exceed 2 GiB, and shows a desktop notification if `notify-send` is available.
+Open the folder for the affected session. Use **Ctrl+O** to open `Latest.excalidraw` or `Previous.excalidraw`, then **Ctrl+Shift+S** to save a separate file. When images are missing, the previous slot preserves the last complete snapshot in that folder, if available. Image presence is checked, not image decoding; inspect the recovered drawing before relying on it. If present after an interrupted replacement, check any `Last confirmed - <UUID>.excalidraw` (Greek: `Τελευταίο επιβεβαιωμένο - <UUID>.excalidraw`) snapshot. Earlier session folders remain on disk until you remove them. At startup the app logs a warning when recovery copies exceed 2 GiB, and shows a desktop notification if `notify-send` is available.
 
 ## Update or uninstall
 

@@ -96,6 +96,26 @@ test('consecutive partial snapshots cannot evict the last complete drawing', (t)
   r.write(scene('a', 'e'));
   assert.equal(read(r.previous), scene('a', 'd'));
 });
+test('truthy malformed image payloads cannot evict the last complete drawing', (t) => {
+  const r = setup(t);
+  const full = scene('a');
+  r.write(full);
+  const image = (dataURL) => {
+    const doc = JSON.parse(full);
+    doc.elements.push({ id: 'image', type: 'image', fileId: 'f' });
+    doc.files.f = { dataURL };
+    return JSON.stringify(doc);
+  };
+  for (const bad of [42, {}, 'not-a-url', 'data:image/png;base64,', 'data:image/png;base64,  ']) {
+    r.write(image(bad));
+    assert.equal(read(r.previous), full);
+  }
+  const usable = image('data:image/svg+xml,%3Csvg%3E');
+  r.write(usable);
+  assert.equal(read(r.previous), full);
+  r.write(image('data:image/png;base64,AA=='));
+  assert.equal(read(r.previous), usable);
+});
 test('pending images without file IDs leave a complete previous copy intact', (t) => {
   const r = setup(t);
   r.write(scene('a'));
@@ -175,34 +195,37 @@ test('failed new-session root sync cannot mix its directory with prior snapshot 
   assert.equal(read(latest), scene('a', 'b'));
 });
 
-test('failed replacement of an acknowledged partial retains both confirmed partial and complete copy', (t) => {
-  const r = setup(t);
-  const partial = (id) => {
-    const doc = JSON.parse(scene('a', id));
-    doc.elements[1] = { id, type: 'image', fileId: 'missing' };
-    return JSON.stringify(doc);
-  };
-  r.write(scene('a'));
-  r.write(partial('b'));
-  const dir = r.directory, latest = r.latest, previous = r.previous;
-  const sync = fs.fsyncSync;
-  let inject = true;
-  t.mock.method(fs, 'fsyncSync', (fd) => {
-    if (inject && fs.fstatSync(fd).isDirectory() && read(latest) === partial('c')) {
-      inject = false;
-      throw Error('failed final sync');
-    }
-    return sync(fd);
+for (const [lang, prefix] of [['en', 'Last confirmed - '], ['el', 'Τελευταίο επιβεβαιωμένο - ']]) {
+  test(`failed replacement retains confirmed partial and complete copy (${lang})`, (t) => {
+    const r = setup(t, lang);
+    const partial = (id) => {
+      const doc = JSON.parse(scene('a', id));
+      doc.elements[1] = { id, type: 'image', fileId: 'missing' };
+      return JSON.stringify(doc);
+    };
+    r.write(scene('a'));
+    r.write(partial('b'));
+    const dir = r.directory, latest = r.latest, previous = r.previous;
+    const sync = fs.fsyncSync;
+    let inject = true;
+    t.mock.method(fs, 'fsyncSync', (fd) => {
+      if (inject && fs.fstatSync(fd).isDirectory() && read(latest) === partial('c')) {
+        inject = false;
+        throw Error('failed final sync');
+      }
+      return sync(fd);
+    });
+    assert.throws(() => r.write(partial('c')), /failed final sync/);
+    const retained = () => fs.readdirSync(dir).filter((n) => n.endsWith('.excalidraw')).map((n) => read(path.join(dir, n)));
+    assert.equal(read(previous), scene('a'));
+    assert.ok(retained().includes(partial('b')), 'acknowledged partial must remain available');
+    assert.ok(fs.readdirSync(dir).some((n) => n.startsWith(prefix)), 'retained link uses the selected language');
+    r.write(partial('d'));
+    assert.notEqual(r.directory, dir);
+    assert.ok(retained().includes(partial('b')));
+    assert.equal(read(previous), scene('a'));
   });
-  assert.throws(() => r.write(partial('c')), /failed final sync/);
-  const retained = () => fs.readdirSync(dir).filter((n) => n.endsWith('.excalidraw')).map((n) => read(path.join(dir, n)));
-  assert.equal(read(previous), scene('a'));
-  assert.ok(retained().includes(partial('b')), 'acknowledged partial must remain available');
-  r.write(partial('d'));
-  assert.notEqual(r.directory, dir);
-  assert.ok(retained().includes(partial('b')));
-  assert.equal(read(previous), scene('a'));
-});
+}
 test('persistent directory sync failures do not accumulate recovery folders', (t) => {
   for (const rootFails of [true, false]) {
     const r = setup(t);

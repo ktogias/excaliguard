@@ -28,9 +28,13 @@ Close every window of the dedicated app and retry. After a crash the installer i
 
 The installer leaves the launcher and files untouched if it cannot validate an existing marked helper's `config.json`. Preserve the helper directory, launcher backup, profile and recovery copies. You can still run `./install.sh --uninstall` if the launcher and its backup are recognized. It restores Chrome's launcher and keeps the helper files in a `.removed-` folder, because the damaged configuration may be the only record of a custom recovery path. To repair the installation instead, correct the configuration from a known good backup or ask for help rather than removing the profile. For a recognized older installation, including the original prototype with matching helper files and launcher backup, upgrading or uninstalling works even if the former absolute `node`, `nodejs` or versioned Node executable is gone. Unknown executable names are not accepted without a match to the current Node executable.
 
+## Installer cannot verify the marked ExcaliGuard launcher
+
+An older helper's files or Node identity may no longer match. This is not evidence that a different Chrome profile owns the launcher. Preserve the launcher, its backup, the helper, the dedicated browser profile and recovery copies. Restore the matching helper files or configuration from a known good backup or ask for help; do not remove a browser profile to fix this message.
+
 ## Recovery failed or an image is missing
 
-Manually save with Ctrl+S. Check available disk space and permissions. Recovery needs a local filesystem that supports hard links and directory syncing. An incomplete image may still be loading. Wait for the partial recovery warning to clear before relying on the copy. Automatic writes to the named file wait too. If an image never loads, first copy `Previous.excalidraw` from the session folder to a location outside the recovery folder, because it may still contain the image. Then delete the image from the canvas or insert it again. The next complete snapshots replace the previous copy.
+Manually save with Ctrl+S. Check available disk space and permissions. Recovery needs a local filesystem that supports hard links and directory syncing. An incomplete image may still be loading. Wait for the partial recovery warning to clear and inspect the recovered drawing before relying on it. The helper checks whether the image data URL has a nonempty payload, not whether the image decodes. Automatic writes to the named file wait too. If an image never loads, first copy `Previous.excalidraw` from the session folder to a location outside the recovery folder, because it may still contain the image. Then delete the image from the canvas or insert it again. The next complete snapshots replace the previous copy.
 
 ## The file changed on disk
 

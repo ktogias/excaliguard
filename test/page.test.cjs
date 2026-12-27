@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const { setImmediate: flush } = require('node:timers/promises');
 const install = require('../src/page.cjs');
+const { hasImageData } = require('../src/recovery.cjs');
 
 // Simulate the editor and advance time explicitly. No network or browser required.
 function editor({ origin = 'https://excalidraw.com', standalone = true, lang = 'en' } = {}) {
@@ -86,7 +87,7 @@ function editor({ origin = 'https://excalidraw.com', standalone = true, lang = '
   };
   ctx.top = ctx.self = ctx.window = ctx;
   const enabled = vm.runInNewContext(
-    '(' + install.toString() + ')("control","send",' + JSON.stringify(lang) + ')',
+    '(' + install.toString() + ')("control","send",' + JSON.stringify(lang) + ',(' + hasImageData.toString() + '))',
     ctx,
   );
   return {
@@ -225,6 +226,27 @@ test('a late partial receipt cannot authorize a named save of the complete revis
   e.ack(2);
   await e.advance(3000);
   assert.deepEqual(e.writes, [1, 2]);
+});
+test('unusable image references are partial until a usable payload is acknowledged', async () => {
+  for (const bad of [42, {}, 'not-a-url', 'data:image/png;base64,', 'data:image/png;base64,  ']) {
+    const e = editor();
+    e.draw();
+    await e.manual();
+    e.elements.push({ id: 'i', type: 'image', fileId: 'image', version: 1 });
+    e.files.image = { dataURL: bad };
+    e.events.pagehide();
+    assert.deepEqual(e.copies[1].files, {}, 'bad image must not enter recovery copy');
+    assert.match(e.badge.textContent, /Partial/);
+    e.files.image = { dataURL: 'data:image/png;base64,AA==' };
+    e.events.pagehide();
+    e.ack(1);
+    await e.advance(3000);
+    assert.deepEqual(e.writes, [1], 'stale partial receipt cannot authorize named save');
+    assert.deepEqual(e.copies[2].files, e.files);
+    e.ack(2);
+    await e.advance(3000);
+    assert.deepEqual(e.writes, [1, 2]);
+  }
 });
 test('window close submits the final edit even before the prior receipt arrives', () => {
   const e = editor();

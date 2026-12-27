@@ -27,6 +27,7 @@ jobs:
           . "$RUNNER_TEMP/knowledge/bin/activate"
           python -m pip install --only-binary=:all: --require-hashes -r .knowledge-kit/requirements/runtime.lock
           ./ci/test-knowledge
+          python3 -P ci/check-release-contract.py
           shellcheck ci/test-knowledge ci/knowledge
           ./ci/knowledge check
           ./ci/knowledge context > "$RUNNER_TEMP/context.md"
@@ -45,7 +46,8 @@ jobs:
       - run: ./ci/verify fast
   regression:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Four suite budgets total 16 min on releases; leave time for setup and upload.
+    timeout-minutes: 25
     strategy:
       matrix:
         node: [22, 24]
@@ -58,12 +60,16 @@ jobs:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
       - run: ./ci/verify regression
+        timeout-minutes: 5
       - run: ./ci/verify integration
+        timeout-minutes: 3
       - run: ./ci/verify smoke
+        timeout-minutes: 3
       - run: shellcheck install.sh dist/install.sh ci/knowledge
       - name: Check release reproducibility
         if: github.ref_type == 'tag' || github.event_name == 'release'
         run: ./ci/verify release
+        timeout-minutes: 5
       - name: Retain verified release artifact
         if: github.event_name == 'push' && github.ref_type == 'tag' && matrix.node == 22
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2, pinned by Gnostoa

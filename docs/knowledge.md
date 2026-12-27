@@ -16,6 +16,7 @@ python3 -m venv .venv-knowledge
 . .venv-knowledge/bin/activate
 python -m pip install --only-binary=:all: --require-hashes -r .knowledge-kit/requirements/runtime.lock
 ./ci/knowledge check
+python3 -P ci/check-release-contract.py
 ./ci/knowledge context
 ./ci/verify fast
 ./ci/verify regression

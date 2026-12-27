@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
-const { appId, stop } = require('../src/app.cjs');
+const { appId, start, stop } = require('../src/app.cjs');
 const {
   settings,
   inspect,
@@ -95,14 +95,14 @@ test('a managed entry requires its primary marker, Node and the installed helper
   const { dirs, original, config } = fixture(t);
   installHelper(dirs, original, config, '/usr/bin/xdg-open');
   const current = fs.readFileSync(dirs.entry, 'utf8');
-  for (const other of [
-    current.replace(process.execPath, '/other/executable'),
-    current.replace('X-Excalidraw-Autosave=true', ''),
-    current.replace('X-Excalidraw-Autosave=true', '') + 'X-Excalidraw-Autosave=true\n',
-    current.replace('launch.cjs', 'other.cjs'),
+  for (const [other, diagnostic] of [
+    [current.replace(process.execPath, '/other/executable'), /Could not verify the marked ExcaliGuard/],
+    [current.replace('X-Excalidraw-Autosave=true', ''), /Another Chrome profile/],
+    [current.replace('X-Excalidraw-Autosave=true', '') + 'X-Excalidraw-Autosave=true\n', /Another Chrome profile/],
+    [current.replace('launch.cjs', 'other.cjs'), /Another Chrome profile/],
   ]) {
     fs.writeFileSync(dirs.entry, other);
-    assert.throws(() => inspect(dirs), /Another Chrome profile/);
+    assert.throws(() => inspect(dirs), diagnostic);
     assert.equal(fs.readFileSync(dirs.entry, 'utf8'), other);
   }
 });
@@ -138,20 +138,21 @@ test('marked older installations remain upgradeable and removable after Node mov
     fs.writeFileSync(dirs.entry, legacy);
     assert.ok(!fs.existsSync(oldNode));
     assert.equal(inspect(dirs).managed, true);
-    for (const other of [
-      legacy.replace(oldNode, 'node'),
-      legacy.replace(oldNode, '/other/executable'),
-      legacy.replace('launch.cjs', 'other.cjs'),
-      legacy.replace('X-Excalidraw-Autosave=true', ''),
+    for (const [other, diagnostic] of [
+      [legacy.replace(oldNode, 'node'), /Could not verify the marked ExcaliGuard/],
+      [legacy.replace(oldNode, '/other/executable'), /Could not verify the marked ExcaliGuard/],
+      [legacy.replace('launch.cjs', 'other.cjs'), /Another Chrome profile/],
+      [legacy.replace('X-Excalidraw-Autosave=true', ''), /Another Chrome profile/],
     ]) {
       fs.writeFileSync(dirs.entry, other);
-      assert.throws(() => inspect(dirs), /Another Chrome profile/);
+      assert.throws(() => inspect(dirs), diagnostic);
       assert.equal(fs.readFileSync(dirs.entry, 'utf8'), other);
     }
     fs.writeFileSync(dirs.entry, legacy);
     const helper = path.join(dirs.dest, 'page.cjs');
     fs.renameSync(helper, helper + '.old');
-    assert.throws(() => inspect(dirs), /Another Chrome profile/);
+    assert.throws(() => inspect(dirs), /Could not verify the marked ExcaliGuard/);
+    assert.equal(fs.readFileSync(dirs.entry, 'utf8'), legacy);
     fs.renameSync(helper + '.old', helper);
     if (operation === 'upgrade') {
       installHelper(dirs, inspect(dirs).stock, config, '/usr/bin/xdg-open');
@@ -212,7 +213,7 @@ test('uninstall restores the verified launcher despite a damaged configuration',
     damage(path.join(dirs.dest, 'config.json'));
     assert.throws(() => inspect(dirs), /helper config\.json/);
     fs.writeFileSync(dirs.entry, current.replace(process.execPath, '/other/executable'));
-    assert.throws(() => inspect(dirs, true), /Another Chrome profile/);
+    assert.throws(() => inspect(dirs, true), /Could not verify the marked ExcaliGuard/);
     fs.writeFileSync(dirs.entry, current);
     uninstall(dirs, inspect(dirs, true));
     assert.equal(fs.readFileSync(dirs.entry, 'utf8'), original);
@@ -245,4 +246,30 @@ test('a browser that ignores termination is killed and releases its pipes', asyn
   assert.ok(child.stdio[3].destroyed && child.stdio[4].destroyed);
   const quick = spawn(process.execPath, ['-e', ''], { stdio });
   assert.equal(await stop(quick), true);
+});
+
+test('a browser that fails to spawn requires no termination attempts', async (t) => {
+  const { dirs } = fixture(t);
+  const child = start(path.join(dirs.home, 'nonexistent-browser'), dirs.profile, []);
+  await new Promise((resolve) => child.once('error', resolve));
+  const kill = t.mock.method(child, 'kill', () => false);
+  assert.equal(await stop(child, 100), true, 'no started process to stop');
+  assert.equal(kill.mock.callCount(), 0);
+  assert.ok(child.stdio[3].destroyed && child.stdio[4].destroyed);
+});
+
+test('installer reports actual spawn failure and preserves existing launcher', (t) => {
+  const { dirs, original } = fixture(t);
+  const broken = path.join(dirs.home, 'broken-chrome');
+  fs.writeFileSync(broken, '#!/nonexistent-interpreter\n', { mode: 0o700 });
+  // The failure is independent of whether the test runner has xdg-utils.
+  fs.writeFileSync(path.join(dirs.home, 'xdg-open'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+  const result = spawnSync(process.execPath, [path.join(__dirname, '../scripts/install.cjs')], {
+    env: { ...process.env, HOME: dirs.home, XDG_DATA_HOME: path.join(dirs.home, '.local', 'share'),
+      CHROME_BIN: broken, DISPLAY: ':fixture', PATH: dirs.home + path.delimiter + process.env.PATH }, encoding: 'utf8', timeout: 5000,
+  });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /spawn .*ENOENT/);
+  assert.doesNotMatch(result.stderr, /stopped the process/);
+  assert.equal(fs.readFileSync(dirs.entry, 'utf8'), original);
 });

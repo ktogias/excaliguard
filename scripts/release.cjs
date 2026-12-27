@@ -11,7 +11,7 @@ const repo = 'ktogias/excaliguard';
 const owner = 'ktogias';
 const files = ['install.sh', 'SHA256SUMS'];
 const provenanceFile = 'RELEASE.json';
-const jobsRequired = ['policy', 'fast', 'regression (22)', 'regression (24)', 'merge-candidate'];
+const contract = require('../ci/release-contract.json');
 function requireThat(condition, message) {
   if (!condition) throw Error(message);
 }
@@ -71,16 +71,16 @@ function validateRun(run, jobs, runId, tag, commit) {
       Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0,
     'Run is not successful tag CI for the exact release commit.',
   );
-  for (const name of jobsRequired) {
+  for (const name of contract.jobs) {
     const matches = jobs.filter((job) => job.name === name);
     requireThat(matches.length === 1 && matches[0].status === 'completed' &&
       matches[0].conclusion === 'success', 'Missing successful required job: ' + name);
   }
-  const upload = jobs.find((job) => job.name === 'regression (22)').steps?.find(
-    (step) => step.name === 'Retain verified release artifact',
+  const upload = jobs.find((job) => job.name === contract.uploadJob).steps?.find(
+    (step) => step.name === contract.uploadStep,
   );
   requireThat(upload?.conclusion === 'success', 'Verified release artifact upload did not succeed.');
-  return 'excaliguard-release-' + commit + '-' + run.run_attempt;
+  return contract.artifactPrefix + commit + '-' + run.run_attempt;
 }
 function checkFiles(dir, names) {
   requireThat(isDeepStrictEqual(fs.readdirSync(dir).sort(), [...names].sort()), 'Unexpected release asset set.');

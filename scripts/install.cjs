@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { once } = require('node:events');
 const { spawnSync } = require('node:child_process');
 const { setTimeout: pause } = require('node:timers/promises');
 const { appId, manifestId, start, stop } = require('../src/app.cjs');
@@ -160,7 +161,11 @@ function managedLauncher(current, dest, removing) {
       // the same layout checks as releases that did not record Node.
       if (!removing) throw e;
     }
-    if (config && Object.hasOwn(config, 'node')) return args[0] === config.node;
+    const invalid = () => {
+      throw Error('Could not verify the marked ExcaliGuard launcher or helper files at ' + dest +
+        '. No changes made. Preserve the launcher, profile and recovery copies; see troubleshooting.');
+    };
+    if (config && Object.hasOwn(config, 'node')) return args[0] === config.node || invalid();
     // Marked releases before the Node field recorded the old executable only
     // in the launcher. It may have been removed during a Node upgrade.
     // Do not execute it; verify the legacy helper layout and launcher identity.
@@ -170,7 +175,7 @@ function managedLauncher(current, dest, removing) {
       runtime.every((name) =>
         fs.lstatSync(path.join(dest, name), { throwIfNoEntry: false })?.isFile(),
       )
-    );
+    ) || invalid();
   }
   // The original prototype predates the marker and config.json. Recognize
   // only its own file layout and a recognized absolute old Node executable.
@@ -242,13 +247,11 @@ function replaceEntry(dirs, text) {
 }
 async function installPwa(chrome, profile) {
   const browser = start(chrome, profile, ['--no-startup-window']);
-  browser.on('error', () => {}); // The pipe rejects pending calls.
-  const call = pipe(
-    browser,
-    async () => {},
-    () => {},
-  );
+  let call;
   try {
+    // Wait for the real spawn result before a pipe error can obscure it.
+    await once(browser, 'spawn');
+    call = pipe(browser, async () => {}, () => {});
     const { product } = await call('Browser.getVersion');
     console.log('Checking the Excalidraw web app with ' + product);
     await pause(900);
@@ -267,7 +270,7 @@ async function installPwa(chrome, profile) {
     await call('PWA.changeAppUserSettings', { manifestId, displayMode: 'standalone' });
   } finally {
     try {
-      await call('Browser.close', {}, undefined, 4000);
+      if (call) await call('Browser.close', {}, undefined, 4000);
     } catch {}
     if (!(await stop(browser)))
       console.error('Chrome did not close in time, so the installer stopped the process it started.');

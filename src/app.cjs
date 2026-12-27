@@ -22,7 +22,7 @@ function start(chrome, profile, args) {
 // Stop only a browser process started here. Closing its pipes lets Node exit
 // even if a descendant process keeps them open.
 async function stop(browser, wait = 5000) {
-  const running = () => browser.exitCode === null && browser.signalCode === null;
+  const running = () => Number.isInteger(browser.pid) && browser.exitCode === null && browser.signalCode === null;
   const exited = async () => {
     const limit = Date.now() + wait;
     while (running() && Date.now() < limit) await pause(50);
