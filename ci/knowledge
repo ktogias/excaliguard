@@ -1,16 +1,25 @@
 #!/bin/sh
 set -eu
 cd -- "$(dirname -- "$0")/.."
+if test -L .knowledge-kit; then
+  echo 'Use the pinned .knowledge-kit submodule checkout, not a symlink.' >&2
+  exit 1
+fi
 if ! test -f .knowledge-kit/tools/cli.py; then
   echo 'Run git submodule update --init .knowledge-kit first.' >&2
   exit 2
 fi
-export PYTHONPATH="$PWD/.knowledge-kit"
-export PYTHONDONTWRITEBYTECODE=1
-export KNOWLEDGE_KIT_ROOT="$PWD/.knowledge-kit"
+# Do not let inherited repository/index/config pointers redirect inspection.
+local_git_vars=$(git rev-parse --local-env-vars)
+for name in $local_git_vars; do
+  unset "$name"
+done
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+KNOWLEDGE_KIT_ROOT="$(pwd -P)/.knowledge-kit"
+export KNOWLEDGE_KIT_ROOT
 export KNOWLEDGE_KIT_REVISION
 if ! toolkit_dir=$(git -C .knowledge-kit rev-parse --show-toplevel 2>/dev/null) ||
-   ! test "$toolkit_dir" = "$(pwd -P)/.knowledge-kit" ||
+   ! test "$toolkit_dir" = "$KNOWLEDGE_KIT_ROOT" ||
    ! KNOWLEDGE_KIT_REVISION=$(git -C .knowledge-kit rev-parse HEAD 2>/dev/null); then
   echo 'Restore the pinned Gnostoa revision: .knowledge-kit is not a usable Git checkout.' >&2
   exit 1
@@ -31,14 +40,17 @@ if ! command -v python3 >/dev/null 2>&1; then
   echo 'Install Python 3.11 or newer and the pinned toolkit runtime dependencies before running project checks.' >&2
   exit 2
 fi
-# The toolkit requires 3.11+, including -P. Isolated, no-site preflight
+# The pinned toolkit requires Python 3.11+. Isolated, no-site preflight
 # avoids importing project/toolkit modules before checking the interpreter.
 if ! python3 -I -S -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
   echo 'Install Python 3.11 or newer before running project checks.' >&2
   exit 2
 fi
-# Do not let a module in the project working directory shadow the toolkit.
-knowledge_cli() { python3 -P -m tools.cli "$@"; }
+# Isolated mode ignores ambient PYTHON* configuration and the user site,
+# while the verified toolkit path is inserted explicitly (including venv deps).
+knowledge_cli() {
+  python3 -I -B -c 'import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); runpy.run_module("tools.cli", run_name="__main__", alter_sys=True)' "$KNOWLEDGE_KIT_ROOT" "$@"
+}
 
 case "${1:-check}" in
   check)

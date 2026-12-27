@@ -25,6 +25,8 @@ printf '%s\n' 'print("UNPINNED")' > .knowledge-kit/sitecustomize.py
 if sh ci/knowledge check >out 2>&1; then
     echo 'Untracked toolkit file was not rejected' >&2
     exit 1
+else
+    test "$?" -eq 1
 fi
 grep -q 'untracked' out
 if grep -q '^UNPINNED$' out; then
@@ -38,9 +40,52 @@ printf '%s\n' 'print("UNPINNED")' > .knowledge-kit/ignored.py
 if sh ci/knowledge check >out 2>&1; then
     echo 'Ignored toolkit file was not rejected' >&2
     exit 1
+else
+    test "$?" -eq 1
 fi
 grep -q 'untracked' out
 rm .knowledge-kit/ignored.py
+
+# Modified tracked content and a mismatched gitlink must be rejected.
+printf '%s\n' 'print("UNPINNED")' > .knowledge-kit/tools/cli.py
+if sh ci/knowledge check >out 2>&1; then
+    echo 'Modified toolkit file was not rejected' >&2
+    exit 1
+else
+    test "$?" -eq 1
+fi
+grep -q 'Restore the pinned Gnostoa revision' out
+if grep -q '^UNPINNED$' out; then
+    echo 'Modified Python module executed' >&2
+    exit 1
+fi
+git -C .knowledge-kit restore tools/cli.py
+git update-index --cacheinfo "160000,0000000000000000000000000000000000000001,.knowledge-kit"
+if sh ci/knowledge check >out 2>&1; then
+    echo 'Mismatched toolkit pin was not rejected' >&2
+    exit 1
+else
+    test "$?" -eq 1
+fi
+grep -q 'Restore the pinned Gnostoa revision' out
+git update-index --cacheinfo "160000,$pin,.knowledge-kit"
+
+# Ambient Git/Python settings must not redirect a pinned checkout run.
+test "$(GIT_DIR="$tmp/missing-git-dir" GIT_INDEX_FILE="$tmp/missing-index" GIT_WORK_TREE="$tmp/missing-work-tree" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.bare GIT_CONFIG_VALUE_0=true sh ci/knowledge check)" = "$expected"
+test "$(PYTHONHOME="$tmp/missing-python-home" PYTHONPATH="$tmp/tools" sh ci/knowledge check)" = "$expected"
+
+# A symlink is outside the pinned submodule checkout contract.
+mv .knowledge-kit toolkit-real
+ln -s toolkit-real .knowledge-kit
+if sh ci/knowledge check >out 2>&1; then
+    echo 'Symlinked toolkit was not rejected' >&2
+    exit 1
+else
+    test "$?" -eq 1
+fi
+grep -q 'not a symlink' out
+rm .knowledge-kit
+mv toolkit-real .knowledge-kit
 
 # A directory containing cli.py is not necessarily a separate Git checkout.
 mv .knowledge-kit/.git .knowledge-kit-git-backup
@@ -51,13 +96,13 @@ fi
 grep -q 'Restore the pinned Gnostoa revision' out
 mv .knowledge-kit-git-backup .knowledge-kit/.git
 
-# Simulate Python 3.10: -P is not available before 3.11.
+# Simulate Python 3.10, before the pinned toolkit minimum.
 mkdir old-python
 cat > old-python/python3 <<'EOF'
 #!/bin/sh
 case "$1" in
-  -P) echo 'opaque -P interpreter error' >&2; exit 2 ;;
-  -I) exit 1 ;; # Version preflight: older than 3.11.
+  -I) [ "$2" = -S ] && exit 1 # Version preflight: older than 3.11.
+      echo 'unexpected interpreter invocation' >&2; exit 3 ;;
   *) echo 'unexpected interpreter invocation' >&2; exit 3 ;;
 esac
 EOF
@@ -69,7 +114,7 @@ else
     test "$?" -eq 2
 fi
 grep -q 'Python 3.11 or newer' out
-if grep -Eq 'opaque -P|unexpected interpreter' out; then
+if grep -Eq 'unexpected interpreter' out; then
     echo 'Unsupported interpreter was invoked without preflight' >&2
     exit 1
 fi

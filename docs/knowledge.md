@@ -8,7 +8,7 @@ Start with the [decision log](../knowledge/index.md#decisions) for the reasoning
 
 ## Local verification
 
-Use Python 3.11 or newer with a compatible wheel set, Git and Node.js 22+. From the project root run the following commands. Installation of the application itself requires neither Python nor the submodule.
+Use Python 3.11 or newer with a compatible wheel set installed in a virtual environment (or the selected interpreter’s system site), Git and Node.js 22+. The wrapper ignores ambient Git repository/index pointers and Python environment or user-site imports; it binds its imports to the verified toolkit checkout. Use the actual pinned submodule checkout, not a symlink to a shared clone. From the project root run the following commands. Installation of the application itself requires neither Python nor the submodule.
 
 ```sh
 git submodule update --init .knowledge-kit
