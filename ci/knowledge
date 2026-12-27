@@ -28,7 +28,13 @@ if test -n "$untracked"; then
   exit 1
 fi
 if ! command -v python3 >/dev/null 2>&1; then
-  echo 'Install Python 3 and the pinned toolkit runtime dependencies before running project checks.' >&2
+  echo 'Install Python 3.11 or newer and the pinned toolkit runtime dependencies before running project checks.' >&2
+  exit 2
+fi
+# The toolkit requires 3.11+, including -P. Isolated, no-site preflight
+# avoids importing project/toolkit modules before checking the interpreter.
+if ! python3 -I -S -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+  echo 'Install Python 3.11 or newer before running project checks.' >&2
   exit 2
 fi
 # Do not let a module in the project working directory shadow the toolkit.

@@ -51,6 +51,29 @@ fi
 grep -q 'Restore the pinned Gnostoa revision' out
 mv .knowledge-kit-git-backup .knowledge-kit/.git
 
+# Simulate Python 3.10: -P is not available before 3.11.
+mkdir old-python
+cat > old-python/python3 <<'EOF'
+#!/bin/sh
+case "$1" in
+  -P) echo 'opaque -P interpreter error' >&2; exit 2 ;;
+  -I) exit 1 ;; # Version preflight: older than 3.11.
+  *) echo 'unexpected interpreter invocation' >&2; exit 3 ;;
+esac
+EOF
+chmod +x old-python/python3
+if PATH="$tmp/old-python:$PATH" sh ci/knowledge check >out 2>&1; then
+    echo 'Unsupported Python version was not rejected' >&2
+    exit 1
+else
+    test "$?" -eq 2
+fi
+grep -q 'Python 3.11 or newer' out
+if grep -Eq 'opaque -P|unexpected interpreter' out; then
+    echo 'Unsupported interpreter was invoked without preflight' >&2
+    exit 1
+fi
+
 # A project-root module must not shadow the pinned CLI.
 mkdir tools
 touch tools/__init__.py
