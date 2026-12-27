@@ -11,7 +11,6 @@ const repo = 'ktogias/excaliguard';
 const owner = 'ktogias';
 const files = ['install.sh', 'SHA256SUMS'];
 const provenanceFile = 'RELEASE.json';
-const contract = require('../ci/release-contract.json');
 function requireThat(condition, message) {
   if (!condition) throw Error(message);
 }
@@ -58,7 +57,26 @@ function validateEnvironment(environment) {
     'Configure the release environment with the accountable owner as required reviewer and protected branches before creating a draft.',
   );
 }
-function validateRun(run, jobs, runId, tag, commit) {
+// Read inert JSON from the immutable, already selected tag commit. Never run
+// historical code or substitute policy from the current promotion checkout.
+function taggedContract(command, commit) {
+  let raw, contract;
+  try {
+    raw = command('git', ['show', sha(commit) + ':ci/release-contract.json']);
+    contract = JSON.parse(raw);
+  } catch {
+    throw Error('Missing or unreadable tagged CI release contract.');
+  }
+  const validName = (name) => typeof name === 'string' && name.length > 0 && name.length <= 100 &&
+    name.trim() === name && !/[\x00-\x1f\x7f]/.test(name);
+  requireThat(contract?.schema === 'excaliguard-ci-release-contract/v1' &&
+    Array.isArray(contract.jobs) && contract.jobs.length >= 5 && contract.jobs.every(validName) &&
+    new Set(contract.jobs).size === contract.jobs.length && contract.jobs.includes(contract.uploadJob) &&
+    validName(contract.uploadStep) && typeof contract.artifactPrefix === 'string' &&
+    /^[A-Za-z0-9_-]+-$/.test(contract.artifactPrefix), 'Invalid tagged CI release contract.');
+  return { contract, contractHash: createHash('sha256').update(raw).digest('hex') };
+}
+function validateRun(run, jobs, runId, tag, commit, contract) {
   requireThat(
     String(run.id) === runId &&
       run.repository?.full_name === repo &&
@@ -109,7 +127,8 @@ function verifiedArtifact(command, tag, commit, runId, dir, recorded) {
   } else run = api(command, route);
   requireThat(Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0, 'Invalid CI attempt.');
   const jobs = api(command, 'actions/runs/' + runId + '/attempts/' + run.run_attempt + '/jobs?per_page=100').jobs;
-  const name = validateRun(run, jobs, runId, tag, commit);
+  const { contract, contractHash } = taggedContract(command, commit);
+  const name = validateRun(run, jobs, runId, tag, commit, contract);
   const artifactID = findArtifact(command, runId, name);
   if (recorded !== undefined) requireThat(artifactID === recorded.artifact_id, 'Artifact identity changed from recorded provenance.');
   command('gh', ['run', 'download', runId, '--repo', repo, '--name', name, '--dir', dir]);
@@ -117,7 +136,7 @@ function verifiedArtifact(command, tag, commit, runId, dir, recorded) {
   const digest = checkFiles(dir, files);
   return { schema: 'excaliguard-release/v1', repository: repo, tag, commit,
     run_id: runId, run_attempt: run.run_attempt, artifact_id: artifactID,
-    artifact_name: name, installer_sha256: digest };
+    artifact_name: name, contract_sha256: contractHash, installer_sha256: digest };
 }
 function ownerCommit(tag, env, command, protectedEnvironment = true) {
   requireThat(env.GITHUB_REPOSITORY === repo && env.GITHUB_EVENT_NAME === 'workflow_dispatch' &&

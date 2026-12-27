@@ -44,6 +44,7 @@ jobs:
           node-version: 22
           package-manager-cache: false
       - run: ./ci/verify fast
+        timeout-minutes: 3
   regression:
     runs-on: ubuntu-latest
     # Four suite budgets total 16 min on releases; leave time for setup and upload.

@@ -258,7 +258,9 @@ test('a browser that fails to spawn requires no termination attempts', async (t)
   assert.ok(child.stdio[3].destroyed && child.stdio[4].destroyed);
 });
 
-test('installer reports actual spawn failure and preserves existing launcher', (t) => {
+test('installer reports actual spawn failure and preserves existing launcher', {
+  skip: process.getuid() === 0 && 'Installer intentionally refuses UID 0 before browser startup',
+}, (t) => {
   const { dirs, original } = fixture(t);
   const broken = path.join(dirs.home, 'broken-chrome');
   fs.writeFileSync(broken, '#!/nonexistent-interpreter\n', { mode: 0o700 });

@@ -1,4 +1,5 @@
 {
+  "schema": "excaliguard-ci-release-contract/v1",
   "jobs": ["policy", "fast", "regression (22)", "regression (24)", "merge-candidate"],
   "uploadJob": "regression (22)",
   "uploadStep": "Retain verified release artifact",

@@ -15,6 +15,7 @@ def require(condition, message):
         raise SystemExit(message)
 
 
+require(contract.get("schema") == "excaliguard-ci-release-contract/v1", "Invalid release contract schema")
 # This adapter uses one matrix dimension with an implicit GitHub job name.
 regression = jobs["regression"]
 require(set(regression["strategy"]["matrix"]) == {"node"}, "Unexpected regression matrix layout")
@@ -30,10 +31,21 @@ require(contract["uploadJob"] == "regression (22)" and 22 in versions,
 uploads = [step for step in regression["steps"] if step.get("name") == contract["uploadStep"]]
 require(len(uploads) == 1, "Release gate artifact upload step drifted from CI")
 upload = uploads[0]
+require(upload.get("uses") == "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+        "Release artifact upload action drifted from pinned action")
+require(upload.get("with", {}).get("path", "").splitlines() == ["dist/install.sh", "dist/SHA256SUMS"],
+        "Release artifact upload paths drifted from verified installer and checksum")
+require(upload["with"].get("if-no-files-found") == "error", "Missing release artifacts must fail the upload")
 require(upload["with"]["name"] == contract["artifactPrefix"] + "${{ github.sha }}-${{ github.run_attempt }}",
         "Release artifact name drifted from CI")
 require(upload["if"] == "github.event_name == 'push' && github.ref_type == 'tag' && matrix.node == 22",
         "Release artifact upload condition drifted from CI")
+
+fast_steps = [step for step in jobs["fast"]["steps"] if step.get("run") == "./ci/verify fast"]
+fast_budget = suites["fast"]["timeout_minutes"]
+require(len(fast_steps) == 1 and fast_steps[0].get("timeout-minutes") == fast_budget,
+        "CI timeout drifted for fast")
+require(jobs["fast"]["timeout-minutes"] > fast_budget, "CI fast job leaves no setup overhead")
 
 # Allow each declared suite its budget, plus overhead for checkout, setup and upload.
 minutes = 0

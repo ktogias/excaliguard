@@ -12,6 +12,10 @@ const commit = 'a'.repeat(40), main = 'b'.repeat(40);
 const artifact = '#!/bin/sh\necho verified\n';
 const digest = createHash('sha256').update(artifact).digest('hex');
 const name = 'excaliguard-release-' + commit + '-1';
+const tagContract = { schema: 'excaliguard-ci-release-contract/v1',
+  jobs: ['policy', 'fast', 'regression (22)', 'regression (24)', 'merge-candidate'],
+  uploadJob: 'regression (22)', uploadStep: 'Retain verified release artifact',
+  artifactPrefix: 'excaliguard-release-' };
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'excaliguard-release-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -34,7 +38,7 @@ function fixture(t) {
       [{ name: 'Retain verified release artifact', conclusion: 'success' }] : [] }));
   const assets = ['install.sh', 'SHA256SUMS', 'RELEASE.json'].map((name) => ({ name }));
   const state = {
-    env, environment, run, jobs, assets,
+    env, environment, run, jobs, assets, tagContract: structuredClone(tagContract), artifactName: name,
     artifactID: 456, tagCommit: commit, secondTagCommit: commit, tagReads: 0,
     artifactContent: artifact, publishedContent: artifact, checksum: digest + '  install.sh\n',
     publishedChecksum: digest + '  install.sh\n', changeArtifactID: false, expired: false,
@@ -48,6 +52,11 @@ function fixture(t) {
     state.calls.push([program, ...args]);
     if (program === 'git') {
       if (args[0] === 'rev-parse') return main + '\n';
+      if (args[0] === 'show') {
+        assert.deepEqual(args, ['show', commit + ':ci/release-contract.json']);
+        if (state.tagContract === undefined) throw Error('missing tag contract');
+        return JSON.stringify(state.tagContract);
+      }
       if (args[0] === 'merge-base') {
         assert.deepEqual(args, ['merge-base', '--is-ancestor', commit, main]);
         if (!state.ancestor) throw Error('not ancestor');
@@ -64,13 +73,13 @@ function fixture(t) {
         if (route === 'actions/runs/' + runId + '/attempts/1') return JSON.stringify({ ...state.run, run_attempt: 1, conclusion: state.firstAttemptConclusion ?? state.run.conclusion, status: 'completed' });
         if (route === 'actions/runs/' + runId + '/attempts/2') return JSON.stringify({ ...state.run, run_attempt: 2, conclusion: 'success', status: 'completed' });
         if (/\/attempts\/[12]\/jobs/.test(route)) return JSON.stringify({ jobs: state.jobs });
-        if (route.includes('/artifacts?')) return JSON.stringify({ artifacts: [{ name, id: state.artifactID, expired: state.expired },
+        if (route.includes('/artifacts?')) return JSON.stringify({ artifacts: [{ name: state.artifactName, id: state.artifactID, expired: state.expired },
           ...(state.secondArtifact ? [{ name: name.replace(/-1$/, '-2'), id: 789, expired: false }] : [])] });
         if (route === 'releases/tags/' + tag) return JSON.stringify({ tag_name: tag, draft: false, assets: state.assets });
       }
       if (args[0] === 'run' && args[1] === 'download') {
         assert.equal(args[2], runId);
-        assert.ok([name, ...(state.secondArtifact ? [name.replace(/-1$/, '-2')] : [])].includes(args[args.indexOf('--name') + 1]));
+        assert.ok([state.artifactName, ...(state.secondArtifact ? [name.replace(/-1$/, '-2')] : [])].includes(args[args.indexOf('--name') + 1]));
         files(args[args.indexOf('--dir') + 1], state.artifactContent);
         if (state.changeArtifactID) state.artifactID++;
         return '';
@@ -195,6 +204,7 @@ test('publish is a separate owner-approved operation and fails closed if the dra
       s.receipt.installer_sha256 = changed;
     }, /do not match the retained/],
     ['wrong approved run', (s) => { s.receipt.run_id = '999'; }, /disagrees with the approved CI run/],
+    ['substituted tag contract digest', (s) => { s.receipt.contract_sha256 = 'f'.repeat(64); }, /do not match the retained/],
     ['edited during download', (s) => { s.changeRelease = true; }, /assets changed during verification/],
   ]) {
     const f = fixture(t);
@@ -243,5 +253,37 @@ test('historical attempt must itself have succeeded and retain its original arti
     change(f.state);
     assert.throws(f.promote, error);
     assert.equal(f.published().length, 0);
+  }
+});
+
+test('promotion and post-check use the contract at the exact tagged commit, not mutable main', (t) => {
+  const f = fixture(t);
+  f.state.tagContract.jobs = ['tag-policy', 'tag-fast', 'tag-check22', 'tag-check24', 'tag-merge'];
+  f.state.tagContract.uploadJob = 'tag-check22';
+  f.state.tagContract.uploadStep = 'Historical retained installer';
+  f.state.tagContract.artifactPrefix = 'historical-release-';
+  f.state.jobs = f.state.tagContract.jobs.map((name) => ({ name, status: 'completed', conclusion: 'success',
+    steps: name === 'tag-check22' ? [{ name: 'Historical retained installer', conclusion: 'success' }] : [] }));
+  f.state.artifactName = 'historical-release-' + commit + '-1';
+  const receipt = f.create();
+  assert.equal(receipt.artifact_name, f.state.artifactName);
+  assert.equal(receipt.contract_sha256, createHash('sha256').update(JSON.stringify(f.state.tagContract)).digest('hex'));
+  assert.deepEqual(f.promote(), receipt);
+  assert.deepEqual(f.verify(true), receipt);
+  assert.equal(f.state.calls.filter((args) => args[0] === 'git' && args[1] === 'show').length, 3);
+});
+test('missing, unsupported or insufficient historical contract fails closed before draft', (t) => {
+  for (const [label, change] of [
+    ['missing', (s) => { delete s.tagContract; }],
+    ['wrong schema', (s) => { s.tagContract.schema = 'unknown'; }],
+    ['insufficient jobs', (s) => { s.tagContract.jobs = ['fast']; }],
+    ['duplicate jobs', (s) => { s.tagContract.jobs[0] = 'fast'; }],
+    ['missing upload job', (s) => { s.tagContract.uploadJob = 'other'; }],
+    ['bad prefix', (s) => { s.tagContract.artifactPrefix = '../unsafe'; }],
+  ]) {
+    const f = fixture(t);
+    change(f.state);
+    assert.throws(f.create, /tagged CI release contract/, label);
+    assert.equal(f.created().length, 0, label);
   }
 });

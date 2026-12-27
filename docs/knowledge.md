@@ -58,7 +58,7 @@ that a new environment has already been configured.
 2. On trusted `main`, dispatch **Promote verified release** with operation `prepare`, that
    tag and run ID. Approve the protected `release` environment as owner.
    The gate checks run identity, job outcomes, tag ancestry, the original
-   artifact ID and digest and the current tag. It transfers those bytes
+   artifact ID and digest and the current tag. It reads inert contract JSON from the exact selected tag commit, not mutable main, and includes its digest in the release receipt. Tags lacking the supported contract fail closed. It transfers those bytes
    without rebuilding or executing them and creates only a draft containing
    `install.sh`, `SHA256SUMS` and `RELEASE.json`. Existing releases are not
    overwritten.

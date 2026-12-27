@@ -27,7 +27,7 @@ The browser submits JSON scenes to Node over a private pipe. Node chooses the re
 ## Invariants
 
 - Reject empty or invalid recovery scenes. A deliberate clear does not silently erase the last copy.
-- Match each acknowledgment to its transmission. Only a successful receipt for the latest complete snapshot allows an automatic primary write. Refresh recovery as each image becomes available, even when the element version is unchanged. A live image without a file ID or a string image data URL with a non-whitespace payload makes the copy partial. The shared presence predicate checks the data URL shape, not whether the image actually decodes.
+- Match each acknowledgment to its transmission. Only a successful receipt for the latest complete snapshot allows an automatic primary write. Refresh recovery as each image becomes available, even when the element version is unchanged. A live image makes the copy partial if it has no file ID, or if its file entry does not contain a string image data URL with a non-whitespace payload. The shared presence predicate checks the data URL shape, not whether the image actually decodes.
 - An editor change event observing a cleared nonempty scene immediately invalidates both active named writes and any pending manual-save activation, before debounced recovery capture. A deliberate new manual save, including to an empty drawing, can arm a new session. Opening a file alone does not arm in-place autosave. A successful manual save to a local `.excalidraw` file is required for the session.
 
 ## Operations
