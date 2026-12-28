@@ -1,4 +1,4 @@
-module.exports = function install(key, binding, lang, hasImageData) {
+module.exports = function install(key, binding, lang, hasImageData, maxScene) {
   'use strict';
   if (
     self !== top ||
@@ -54,7 +54,7 @@ module.exports = function install(key, binding, lang, hasImageData) {
       pendingSince = 0,
       failures = 0,
       retryAt = 0,
-      issue = false,
+      issue = '',
       lastCheck = 0,
       missingSince = 0,
       partial = false;
@@ -75,6 +75,8 @@ module.exports = function install(key, binding, lang, hasImageData) {
         // A failed recovery stays visible even where the normal status is hidden.
         (!issue && (state.zenModeEnabled || !!document.fullscreenElement || innerWidth < 560));
       function message() {
+        if (issue === 'oversized')
+          return el ? 'Πολύ μεγάλο σχέδιο · Ctrl+S' : 'Drawing too large · Ctrl+S';
         if (issue) return el ? 'Σφάλμα ανάκτησης · Ctrl+S' : 'Recovery failed · Ctrl+S';
         if (partial)
           return el ? 'Λείπει εικόνα · Μερική ανάκτηση' : 'Missing image · Partial recovery';
@@ -136,7 +138,9 @@ module.exports = function install(key, binding, lang, hasImageData) {
           e.version,
           e.versionNonce,
           e.fileId,
-          e.fileId ? hasImageData(files[e.fileId]?.dataURL) : null,
+          // A smaller payload can bring an oversized scene back under the
+          // limit even if the image element and file ID stay unchanged.
+          e.fileId && hasImageData(files[e.fileId]?.dataURL) ? files[e.fileId].dataURL.length : 0,
         ]),
       ]);
     }
@@ -171,7 +175,7 @@ module.exports = function install(key, binding, lang, hasImageData) {
         missingSince = 0;
         submitted = confirmed = '';
         pending = failures = retryAt = 0;
-        issue = false;
+        issue = '';
         // Clearing an observed nonempty scene invalidates an in-flight manual
         // activation too, even while there is no active file.
         if (seenContent || active?.hadContent) disarm();
@@ -209,28 +213,39 @@ module.exports = function install(key, binding, lang, hasImageData) {
       status();
     }
     function transmit(els, s, files) {
+      let raw;
+      try {
+        raw = JSON.stringify({
+          type: 'excalidraw',
+          version: 2,
+          source: 'https://excalidraw.com',
+          elements: els,
+          appState: settings(s),
+          files,
+        });
+      } catch (error) {
+        // The browser may hit its own string length limit before we can measure it.
+        if (!(error instanceof RangeError)) throw error;
+      }
+      if (raw === undefined || raw.length > maxScene) {
+        // Keep submitted so this revision is not retried. A smaller edit can
+        // start a new transmission, but a previous receipt cannot authorize it.
+        pending = failures = retryAt = 0;
+        issue = 'oversized';
+        return;
+      }
+      if (issue === 'oversized') issue = '';
       // Images can finish loading without an element version change. Match receipts to
       // individual transmissions, including a final capture during pagehide.
       // Replacing an unacknowledged edit must not restart the warning clock.
       if (!pending) pendingSince = Date.now();
       pending = ++sequence;
-      send(
-        pending +
-          '\n' +
-          JSON.stringify({
-            type: 'excalidraw',
-            version: 2,
-            source: 'https://excalidraw.com',
-            elements: els,
-            appState: settings(s),
-            files,
-          }),
-      );
+      send(pending + '\n' + raw);
     }
     control.ack = (ok, receipt) => {
       if (!pending || receipt !== pending) return;
       pending = 0;
-      issue = !ok;
+      issue = ok ? '' : 'write';
       if (ok && !partial) confirmed = submitted;
       if (ok) failures = retryAt = 0;
       else {

@@ -189,4 +189,5 @@ class Recovery {
   }
 }
 Recovery.hasImageData = hasImageData;
+Recovery.maxScene = maxScene;
 module.exports = Recovery;

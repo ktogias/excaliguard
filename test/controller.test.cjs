@@ -111,6 +111,7 @@ test('the writer acknowledges the exact request in its live document and rejects
     },
   });
   await reply({ id: 4, result: {} });
+  assert.match(sent.at(-1).params.expression, /,268435456\)$/);
   await reply({ id: 5, result: { result: { value: true } } });
   const doc = documents.get('s');
   doc.recovery.root = root;

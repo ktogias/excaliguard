@@ -36,9 +36,9 @@ An older helper's files or Node identity may no longer match. This is not eviden
 
 Manually save with Ctrl+S. Check available disk space and permissions. Recovery needs a local filesystem that supports hard links and directory syncing. An incomplete image may still be loading. Wait for the partial recovery warning to clear and inspect the recovered drawing before relying on it. The helper checks whether the image data URL has a nonempty payload, not whether the image decodes. Automatic writes to the named file wait too. If an image never loads, first copy `Previous.excalidraw` from the session folder to a location outside the recovery folder, because it may still contain the image. Then delete the image from the canvas or insert it again. The next complete snapshots replace the previous copy.
 
-## Recovery keeps failing on a large drawing
+## Drawing too large
 
-Save a separate copy with **Ctrl+Shift+S** and verify it before closing the editor. Manual saves, including **Ctrl+S**, work independently of recovery. The helper rejects a serialized drawing longer than 268,435,456 UTF-16 code units, including embedded images. This can happen with many small images. Both the recovery copy and in-place autosave can stay out of date even if the disk has space. Retrying the same drawing cannot fix this. After saving the original, split a copy into smaller drawings or reduce the size of its images. Check for a fresh recovery confirmation.
+Save a separate copy with **Ctrl+Shift+S** and verify it before closing the editor. Manual saves, including **Ctrl+S**, work independently of recovery. The helper rejects a serialized drawing longer than 268,435,456 UTF-16 code units, including embedded images. This can happen with many small images. Both automatic copies can stay out of date even if the disk has space. The helper waits for a change before retrying. After saving the original, split a copy into smaller drawings or reduce the size of its images. Check for a fresh recovery confirmation.
 
 ## The file changed on disk
 

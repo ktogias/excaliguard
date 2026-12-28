@@ -5,10 +5,10 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const { setImmediate: flush } = require('node:timers/promises');
 const install = require('../src/page.cjs');
-const { hasImageData } = require('../src/recovery.cjs');
+const { hasImageData, maxScene } = require('../src/recovery.cjs');
 
 // Simulate the editor and advance time explicitly. No network or browser required.
-function editor({ origin = 'https://excalidraw.com', standalone = true, lang = 'en' } = {}) {
+function editor({ origin = 'https://excalidraw.com', standalone = true, lang = 'en', limit = maxScene } = {}) {
   let now = 10000,
     tick;
   const badge = { style: {}, isConnected: true, setAttribute() {} };
@@ -87,7 +87,8 @@ function editor({ origin = 'https://excalidraw.com', standalone = true, lang = '
   };
   ctx.top = ctx.self = ctx.window = ctx;
   const enabled = vm.runInNewContext(
-    '(' + install.toString() + ')("control","send",' + JSON.stringify(lang) + ',(' + hasImageData.toString() + '))',
+    '(' + install.toString() + ')("control","send",' + JSON.stringify(lang) +
+      ',(' + hasImageData.toString() + '),' + limit + ')',
     ctx,
   );
   return {
@@ -464,6 +465,73 @@ test('a missing receipt is reported and the scene is submitted again', async () 
   assert.match(e.badge.textContent, /failed/, 'the abandoned receipt stays invalid');
   e.ack(1);
   assert.equal(e.badge.textContent, 'Recovery copy ✓');
+});
+test('oversized scenes block both automatic writes until a smaller edit is confirmed', async () => {
+  const e = editor({ limit: 512 });
+  e.draw();
+  await e.manual();
+  e.elements[0].version++;
+  e.events.pagehide();
+  assert.equal(e.copies.length, 2);
+  e.elements.push({ id: 'large', type: 'text', version: 1, text: 'x'.repeat(512) });
+  e.events.pagehide();
+  e.ack(1);
+  await e.advance(31000);
+  e.events.pagehide();
+  assert.match(e.badge.textContent, /too large.*Ctrl\+S/i);
+  assert.equal(e.copies.length, 2, 'oversized data must stay out of the pipe');
+  assert.deepEqual(e.writes, [1]);
+  e.elements.pop();
+  e.events.pagehide();
+  assert.equal(e.copies.length, 3);
+  await e.advance(3000);
+  assert.deepEqual(e.writes, [1]);
+  e.ack(2);
+  await e.advance(1000);
+  assert.deepEqual(e.writes, [1, 1]);
+});
+test('a smaller image payload can restore recovery without an element version change', () => {
+  const e = editor({ limit: 512 });
+  e.elements.push({ id: 'a', type: 'image', fileId: 'img', version: 1 });
+  e.files.img = { dataURL: 'data:image/png;base64,' + 'A'.repeat(512) };
+  e.capture();
+  assert.match(e.badge.textContent, /too large/);
+  e.files.img.dataURL = 'data:image/png;base64,AAAA';
+  e.capture();
+  assert.equal(e.copies.length, 1);
+  assert.equal(e.badge.textContent, 'Recovery copy ✓');
+});
+test('a browser string limit does not keep retrying the unchanged revision', () => {
+  const e = editor();
+  vm.runInNewContext(`
+    const stringify = JSON.stringify;
+    window.attempts = 0;
+    JSON.stringify = function (value, ...args) {
+      if (value?.type === 'excalidraw' && ++window.attempts === 1)
+        throw new RangeError('Invalid string length');
+      return stringify(value, ...args);
+    };
+  `, e.ctx);
+  e.draw();
+  e.capture();
+  assert.equal(e.ctx.attempts, 1);
+  assert.match(e.badge.textContent, /too large/);
+  e.draw();
+  assert.equal(e.ctx.attempts, 2);
+  assert.equal(e.copies.length, 1);
+});
+test('oversized warning supports Greek and leaves manual save available', async () => {
+  const e = editor({ lang: 'el', limit: 1 });
+  e.state.zenModeEnabled = true;
+  e.draw();
+  assert.match(e.badge.textContent, /μεγάλο.*Ctrl\+S/i);
+  assert.equal(e.badge.hidden, false);
+  await e.manual();
+  assert.deepEqual(e.writes, [1]);
+  assert.equal(e.copies.length, 0);
+  e.elements.length = 0;
+  e.capture();
+  assert.equal(e.badge.hidden, true);
 });
 test('a recovery failure stays visible in zen mode and clears with the canvas', () => {
   const e = editor();
