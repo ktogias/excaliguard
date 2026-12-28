@@ -78,6 +78,31 @@ test('a failed replacement keeps the complete last drawing', (t) => {
   assert.equal(read(r.latest), scene('a'));
   assert.ok(fs.readdirSync(r.directory).every((n) => n.endsWith('.excalidraw')));
 });
+test('cleanup errors cannot turn a committed snapshot into a failed write', (t) => {
+  const r = setup(t);
+  r.write(scene('a'));
+  const unlink = fs.unlinkSync;
+  t.mock.method(fs, 'unlinkSync', (file) => {
+    if (path.basename(file).startsWith('.new-')) throw Object.assign(Error('cleanup'), { code: 'EIO' });
+    unlink(file);
+  });
+  r.write(scene('a', 'b'));
+  assert.equal(read(r.latest), scene('a', 'b'));
+  assert.equal(read(r.previous), scene('a'));
+  assert.equal(fs.readdirSync(r.directory).length, 2);
+});
+test('cleanup errors preserve the original write failure and last confirmed drawing', (t) => {
+  const r = setup(t);
+  r.write(scene('a'));
+  const rename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === r.previous) throw Error('failed rotation');
+    return rename(from, to);
+  });
+  t.mock.method(fs, 'unlinkSync', () => { throw Error('cleanup'); });
+  assert.throws(() => r.write(scene('a', 'b')), /failed rotation/);
+  assert.equal(read(r.latest), scene('a'));
+});
 test('consecutive partial snapshots cannot evict the last complete drawing', (t) => {
   const r = setup(t);
   const partial = (id) => {

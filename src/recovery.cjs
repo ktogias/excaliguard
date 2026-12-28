@@ -128,7 +128,7 @@ class Recovery {
     const retained = !rotate && this.lastId && path.join(this.directory,
       this.names[2] +
       randomUUID() + '.excalidraw');
-    let linked = false, replaced = false, committed = false;
+    let linked = false, backupLinked = false, replaced = false, committed = false;
     const fd = fs.openSync(tmp, 'wx', 0o600);
     try {
       try {
@@ -139,7 +139,9 @@ class Recovery {
       }
       if (rotate) {
         fs.linkSync(this.latest, back);
+        backupLinked = true;
         fs.renameSync(back, this.previous);
+        backupLinked = false;
         flushDirectory(this.directory);
       } else if (retained) {
         fs.linkSync(this.latest, retained);
@@ -172,12 +174,13 @@ class Recovery {
       if (linked && (!replaced || committed)) {
         try { fs.unlinkSync(retained); } catch { /* Safe extra recovery copy. */ }
       }
-      for (const file of [tmp, back]) {
-        try {
-          fs.unlinkSync(file);
-        } catch (e) {
-          if (e.code !== 'ENOENT') throw e;
-        }
+      // Successful renames consumed these names. An error cleaning up a
+      // failed write must not mask the error that interrupted it.
+      if (!replaced) {
+        try { fs.unlinkSync(tmp); } catch { /* Best effort. */ }
+      }
+      if (backupLinked) {
+        try { fs.unlinkSync(back); } catch { /* Best effort. */ }
       }
     }
   }
