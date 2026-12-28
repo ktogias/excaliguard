@@ -173,6 +173,7 @@ test('malformed or invalid managed configuration fails closed with a specific di
     '{', 'null', '[]', '{}',
     JSON.stringify({ ...config, node: '' }),
     JSON.stringify({ ...config, root: 'relative/path' }),
+    ...['root', 'chrome', 'node'].map((key) => JSON.stringify({ ...config, [key]: '/bad\0path' })),
   ]) {
     fs.writeFileSync(configFile, invalid);
     assert.throws(() => inspect(dirs), /Invalid helper config\.json/);
@@ -205,6 +206,10 @@ test('a stale Chrome socket blocks only while its recorded process may be runnin
 test('uninstall restores the verified launcher despite a damaged configuration', (t) => {
   for (const damage of [
     (file) => fs.writeFileSync(file, '{'),
+    (file) => {
+      const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+      fs.writeFileSync(file, JSON.stringify({ ...saved, root: '/bad\0path' }));
+    },
     (file) => fs.rmSync(file),
   ]) {
     const { dirs, original, config } = fixture(t);

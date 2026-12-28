@@ -29,7 +29,8 @@ function identity(p) {
 // Bound one snapshot (UTF-16 code units) before parsing it. Excalidraw limits each image to a few MB.
 const maxScene = 256 * 1024 * 1024;
 
-// A single syntactic presence check, also injected into the editor context.
+// Controller injects this function's source into the editor. Keep it
+// self-contained: it cannot refer to anything in Node's module scope.
 // This is not a decoder: the user still needs to inspect recovered images.
 function hasImageData(dataURL) {
   if (typeof dataURL !== 'string') return false;
@@ -68,24 +69,26 @@ class Recovery {
     this.lastId = this.prevId = this.unconfirmedId = null;
     this.latestComplete = this.previousComplete = false;
   }
-  // Only count snapshots created by this helper. A retained hard link can
-  // share an inode with Latest after an interruption.
+  // Count snapshots and interrupted writes. Temporary and retained hard
+  // links can share an inode with Latest after an interruption.
   static async usage(root) {
     let total = 0;
     const seen = new Set();
     const session = /^\d{4}-\d{2}-\d{2} \d{2}\.\d{2}\.\d{2} - [a-f0-9]{6}$/;
     const snapshot = /^(?:Latest|Previous|Τελευταίο|Προηγούμενο)\.excalidraw$/;
-    const retained = /^(?:Last confirmed|Τελευταίο επιβεβαιωμένο) - [a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.excalidraw$/;
+    const uuid = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
+    const retained = new RegExp('^(?:Last confirmed|Τελευταίο επιβεβαιωμένο) - ' + uuid + '\\.excalidraw$');
+    const temporary = new RegExp('^\\.new-' + uuid + '(?:-old)?$');
     for (const folder of await fs.promises.readdir(root, { withFileTypes: true })) {
       if (!folder.isDirectory() || !session.test(folder.name)) continue;
       const dir = path.join(root, folder.name);
       for (const name of await fs.promises.readdir(dir)) {
-        if (!snapshot.test(name) && !retained.test(name)) continue;
+        if (!snapshot.test(name) && !retained.test(name) && !temporary.test(name)) continue;
         const s = await fs.promises.lstat(path.join(dir, name), { bigint: true }).catch(() => null);
         if (!s?.isFile()) continue;
-        const identity = s.dev + '/' + s.ino;
-        if (seen.has(identity)) continue;
-        seen.add(identity);
+        const inodeKey = s.dev + '/' + s.ino;
+        if (seen.has(inodeKey)) continue;
+        seen.add(inodeKey);
         total += Number(s.size);
       }
     }

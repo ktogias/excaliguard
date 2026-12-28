@@ -78,18 +78,32 @@ test('a failed replacement keeps the complete last drawing', (t) => {
   assert.equal(read(r.latest), scene('a'));
   assert.ok(fs.readdirSync(r.directory).every((n) => n.endsWith('.excalidraw')));
 });
-test('cleanup errors cannot turn a committed snapshot into a failed write', (t) => {
+test('a successful rotation never unlinks names consumed by rename', (t) => {
   const r = setup(t);
   r.write(scene('a'));
-  const unlink = fs.unlinkSync;
-  t.mock.method(fs, 'unlinkSync', (file) => {
-    if (path.basename(file).startsWith('.new-')) throw Object.assign(Error('cleanup'), { code: 'EIO' });
-    unlink(file);
-  });
+  const unlink = t.mock.method(fs, 'unlinkSync');
   r.write(scene('a', 'b'));
+  assert.equal(unlink.mock.callCount(), 0);
   assert.equal(read(r.latest), scene('a', 'b'));
   assert.equal(read(r.previous), scene('a'));
   assert.equal(fs.readdirSync(r.directory).length, 2);
+});
+test('failed retained-link cleanup cannot invalidate a committed snapshot', (t) => {
+  const r = setup(t);
+  const partial = JSON.parse(scene('a'));
+  partial.elements.push({ id: 'b', type: 'image', fileId: null });
+  r.write(scene('a'));
+  r.write(JSON.stringify(partial));
+  const unlink = t.mock.method(fs, 'unlinkSync', () => {
+    throw Object.assign(Error('cleanup'), { code: 'EIO' });
+  });
+  r.write(scene('a', 'c'));
+  assert.equal(unlink.mock.callCount(), 1);
+  const [retained] = unlink.mock.calls[0].arguments;
+  assert.match(path.basename(retained), /^Last confirmed - /);
+  assert.equal(read(retained), JSON.stringify(partial));
+  assert.equal(read(r.latest), scene('a', 'c'));
+  assert.equal(read(r.previous), scene('a'));
 });
 test('cleanup errors preserve the original write failure and last confirmed drawing', (t) => {
   const r = setup(t);
@@ -99,8 +113,9 @@ test('cleanup errors preserve the original write failure and last confirmed draw
     if (to === r.previous) throw Error('failed rotation');
     return rename(from, to);
   });
-  t.mock.method(fs, 'unlinkSync', () => { throw Error('cleanup'); });
+  const unlink = t.mock.method(fs, 'unlinkSync', () => { throw Error('cleanup'); });
   assert.throws(() => r.write(scene('a', 'b')), /failed rotation/);
+  assert.equal(unlink.mock.callCount(), 2);
   assert.equal(read(r.latest), scene('a'));
 });
 test('consecutive partial snapshots cannot evict the last complete drawing', (t) => {
@@ -340,4 +355,16 @@ test('usage recognizes only recovery filenames within generated session director
   fs.linkSync(en.latest, path.join(en.directory, 'Last confirmed - ' + id + '.excalidraw'));
   fs.symlinkSync(retained, en.previous);
   assert.equal(await Recovery.usage(en.root), scene('one').length + scene('two').length + 8);
+});
+test('usage includes interrupted writes without double-counting temporary links', async (t) => {
+  const r = setup(t);
+  r.write(scene('a'));
+  const file = path.join(r.directory, '.new-a0ddf810-512f-4d90-a1d4-b1c819ca1e29');
+  fs.writeFileSync(file, 'interrupted');
+  fs.writeFileSync(path.join(r.directory, '.new-not-a-uuid'), 'ignore');
+  fs.linkSync(r.latest, file + '-old');
+  assert.equal(await Recovery.usage(r.root), scene('a').length + 11);
+  fs.unlinkSync(r.latest);
+  assert.equal(await Recovery.usage(r.root), scene('a').length + 11);
+  assert.equal(read(file), 'interrupted');
 });

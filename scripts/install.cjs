@@ -10,6 +10,9 @@ const { setTimeout: pause } = require('node:timers/promises');
 const { appId, manifestId, start, stop } = require('../src/app.cjs');
 const pipe = require('../src/pipe.cjs');
 
+const runtime = ['app.cjs', 'controller.cjs', 'launch.cjs', 'page.cjs', 'pipe.cjs', 'recovery.cjs'];
+const installed = [...runtime, 'config.json', 'original.desktop.bak', 'LICENSE', 'README.md'];
+
 const help = `ExcaliGuard — Excalidraw installer for Linux
   ./install.sh             Install or update for this desktop user
   ./install.sh --check     Check local prerequisites without making changes
@@ -57,6 +60,9 @@ function readFile(file) {
   if (!st.isFile()) throw Error('Expected a regular file at ' + file);
   return fs.readFileSync(file, 'utf8');
 }
+function validConfigPath(value) {
+  return typeof value === 'string' && path.isAbsolute(value) && !value.includes('\0');
+}
 function readConfig(dest) {
   const file = path.join(dest, 'config.json');
   const raw = readFile(file);
@@ -69,11 +75,10 @@ function readConfig(dest) {
   }
   if (
     !config || typeof config !== 'object' || Array.isArray(config) ||
-    typeof config.root !== 'string' || !path.isAbsolute(config.root) ||
+    !validConfigPath(config.root) ||
     !['en', 'el'].includes(config.lang) ||
-    typeof config.chrome !== 'string' || !path.isAbsolute(config.chrome) ||
-    (Object.hasOwn(config, 'node') &&
-      (typeof config.node !== 'string' || !path.isAbsolute(config.node)))
+    !validConfigPath(config.chrome) ||
+    (Object.hasOwn(config, 'node') && !validConfigPath(config.node))
   ) throw Error('Invalid helper config.json at ' + file + '. Repair it before continuing.');
   return config;
 }
@@ -200,6 +205,8 @@ function profileInUse(profile) {
     if (lock.slice(0, split) !== os.hostname() || !/^[1-9]\d*$/.test(pid)) return true;
     process.kill(Number(pid), 0);
   } catch (e) {
+    // ENOENT on the lock leaves the socket owner unknown. Only ESRCH
+    // for a verified local PID establishes that this process has exited.
     return e.code !== 'ESRCH';
   }
   return true;
@@ -276,8 +283,6 @@ async function installPwa(chrome, profile) {
       console.error('Chrome did not close in time, so the installer stopped the process it started.');
   }
 }
-const runtime = ['app.cjs', 'controller.cjs', 'launch.cjs', 'page.cjs', 'pipe.cjs', 'recovery.cjs'];
-const installed = [...runtime, 'config.json', 'original.desktop.bak', 'LICENSE', 'README.md'];
 function retire(dir) {
   // Only remove files we installed. Preserve the original prototype and any extra files.
   const known = fs

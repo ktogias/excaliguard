@@ -31,7 +31,7 @@ Recovery messages carry serialized scene data. The local writer chooses every de
 
 An empty canvas never replaces the last nonempty copy. A new editor session, a scene sharing no element IDs with the previous one, or an externally modified recovery file starts a separate directory. This is a heuristic. Multiple views of the same drawing can produce separate folders. Recovery stores editable scenes and images, without the editor's undo history.
 
-The 2 GiB warning counts English and Greek snapshot files, including retained recovery copies, in timestamped session folders. It ignores unrelated files and symbolic links and counts hard links to the same file once.
+The 2 GiB warning counts English and Greek snapshot files, retained recovery copies and temporary files left by interrupted writes in timestamped session folders. It ignores unrelated files and symbolic links and counts hard links to the same file once. The check never deletes files.
 
 ## Named files
 

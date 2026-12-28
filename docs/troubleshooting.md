@@ -22,7 +22,7 @@ Chrome can use the same desktop filename for different profiles. The installer s
 
 ## Installer asks you to close Excalidraw
 
-Close every window of the dedicated app and retry. After a crash the installer ignores Chrome's leftover lock if the recorded process has ended. A socket with a missing or unreadable lock cannot establish that the profile is idle, so the installer stops. If the message remains, open and close Excalidraw once so Chrome can replace the lock.
+Close every window of the dedicated app and retry. After a crash the installer ignores a leftover Chrome socket only if the lock names this computer and contains a valid process ID that the installer confirms is no longer running. A lock from another host or a missing, malformed or unreadable lock leaves the profile state unknown, so the installer stops. If the message remains, open and close Excalidraw once so Chrome can replace the lock.
 
 ## Installer reports an invalid or missing helper configuration
 

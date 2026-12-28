@@ -11,6 +11,7 @@
 - Keep recovery failures visible in zen mode, full screen and narrow windows. Warn when recovery copies exceed 2 GiB.
 - Stop an unresponsive Chrome process started by the installer and ignore a lock left by a crashed one.
 - Allow uninstalling with a damaged helper configuration if the launcher and its backup are recognized.
+- Treat paths containing a NUL character as damaged configuration and preserve the original settings on uninstall.
 - Add project-wide Gnostoa checks and document recovery and file writes.
 - Retain the verified tag CI installer and promote it through separately owner-approved draft and publish operations.
 
