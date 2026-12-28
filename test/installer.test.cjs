@@ -61,7 +61,7 @@ test('a different Chrome profile or unknown directory is left untouched', (t) =>
   fs.mkdirSync(dirs.dest);
   assert.throws(() => inspect(dirs), /Unknown installation/);
 });
-test('an active dedicated browser blocks installation', (t) => {
+test('a remaining Chrome socket without a lock cannot establish that the profile is idle', (t) => {
   const { dirs } = fixture(t);
   fs.writeFileSync(path.join(dirs.profile, 'SingletonSocket'), '');
   assert.throws(() => inspect(dirs), /Close/);
@@ -270,8 +270,29 @@ test('installer reports actual spawn failure and preserves existing launcher', {
     env: { ...process.env, HOME: dirs.home, XDG_DATA_HOME: path.join(dirs.home, '.local', 'share'),
       CHROME_BIN: broken, DISPLAY: ':fixture', PATH: dirs.home + path.delimiter + process.env.PATH }, encoding: 'utf8', timeout: 5000,
   });
+  assert.ifError(result.error);
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stderr, /spawn .*ENOENT/);
   assert.doesNotMatch(result.stderr, /stopped the process/);
   assert.equal(fs.readFileSync(dirs.entry, 'utf8'), original);
+});
+test('a failed launcher replacement rolls back a staged upgrade', (t) => {
+  const { dirs, original, config } = fixture(t);
+  installHelper(dirs, original, config, '/usr/bin/xdg-open');
+  const current = fs.readFileSync(dirs.entry, 'utf8');
+  const prefs = path.join(dirs.dest, 'config.json');
+  const prior = fs.readFileSync(prefs, 'utf8');
+  const rename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === dirs.entry) throw Error('simulated launcher failure');
+    return rename(from, to);
+  });
+  assert.throws(
+    () => installHelper(dirs, original, { ...config, lang: 'en' }, '/usr/bin/xdg-open'),
+    /simulated launcher failure/,
+  );
+  assert.equal(fs.readFileSync(dirs.entry, 'utf8'), current);
+  assert.equal(fs.readFileSync(prefs, 'utf8'), prior);
+  assert.equal(inspect(dirs).stock, original);
+  assert.deepEqual(fs.readdirSync(dirs.base).sort(), ['autosave', 'chrome']);
 });

@@ -515,3 +515,20 @@ test('another program writing right after a save is a conflict, not a new baseli
     assert.equal(e.file.content, external);
   }
 });
+test('continuous edits do not postpone a missing receipt warning', async () => {
+  const e = editor();
+  e.elements.push({ id: 'a', type: 'rectangle', version: 1 });
+  for (let i = 0; i < 6; i++) {
+    e.elements[0].version++;
+    e.events.pagehide();
+    await e.advance(5000);
+  }
+  assert.equal(e.copies.length, 6);
+  assert.match(e.badge.textContent, /failed/);
+  e.ack(5);
+  assert.match(e.badge.textContent, /failed/);
+  await e.advance(1000);
+  assert.equal(e.copies.length, 7);
+  e.ack(6);
+  assert.equal(e.badge.textContent, 'Recovery copy ✓');
+});

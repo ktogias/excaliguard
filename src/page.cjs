@@ -51,7 +51,7 @@ module.exports = function install(key, binding, lang, hasImageData) {
       changedAt = 0;
     let timer,
       pending = 0,
-      sentAt = 0,
+      pendingSince = 0,
       failures = 0,
       retryAt = 0,
       issue = false,
@@ -211,8 +211,9 @@ module.exports = function install(key, binding, lang, hasImageData) {
     function transmit(els, s, files) {
       // Images can finish loading without an element version change. Match receipts to
       // individual transmissions, including a final capture during pagehide.
+      // Replacing an unacknowledged edit must not restart the warning clock.
+      if (!pending) pendingSince = Date.now();
       pending = ++sequence;
-      sentAt = Date.now();
       send(
         pending +
           '\n' +
@@ -459,7 +460,7 @@ module.exports = function install(key, binding, lang, hasImageData) {
       }
       if (!badge.isConnected) document.body.append(badge);
       // Without a receipt the outcome is unknown. Report it and submit again.
-      if (pending && Date.now() - sentAt > 30000) control.ack(false, pending);
+      if (pending && Date.now() - pendingSince >= 30000) control.ack(false, pending);
       if (changed && !timer) capture();
       if (active) void saveNamed();
     }, 500);

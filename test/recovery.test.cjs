@@ -299,3 +299,20 @@ test('failed first write retries in the same still-empty session', (t) => {
   assert.equal(r.directory, original);
   assert.deepEqual(fs.readdirSync(r.root), [path.basename(original)]);
 });
+test('usage recognizes only recovery filenames within generated session directories', async (t) => {
+  const en = setup(t);
+  const el = new Recovery(en.root, 'el');
+  en.write(scene('one'));
+  el.write(scene('two'));
+  const archive = path.join(en.root, 'Archive');
+  fs.mkdirSync(archive);
+  fs.writeFileSync(path.join(archive, 'Latest.excalidraw'), 'unrelated');
+  fs.writeFileSync(path.join(en.directory, 'video.mp4'), 'unrelated');
+  fs.writeFileSync(path.join(el.directory, 'personal.excalidraw'), 'unrelated');
+  const id = 'a0ddf810-512f-4d90-a1d4-b1c819ca1e29';
+  const retained = path.join(el.directory, 'Τελευταίο επιβεβαιωμένο - ' + id + '.excalidraw');
+  fs.writeFileSync(retained, 'retained');
+  fs.linkSync(en.latest, path.join(en.directory, 'Last confirmed - ' + id + '.excalidraw'));
+  fs.symlinkSync(retained, en.previous);
+  assert.equal(await Recovery.usage(en.root), scene('one').length + scene('two').length + 8);
+});
