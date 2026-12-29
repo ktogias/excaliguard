@@ -212,6 +212,9 @@ function publish(tag, runId, dir, env, command = execute) {
   validateID(runId);
   const commit = ownerCommit(tag, env, command);
   const { receipt } = inspectRelease(command, tag, commit, dir, true, runId);
+  requireThat(typeof env.GITHUB_OUTPUT === 'string' && env.GITHUB_OUTPUT.length > 0,
+    'GITHUB_OUTPUT is required for the post-publication receipt.');
+  fs.appendFileSync(env.GITHUB_OUTPUT, 'receipt=' + JSON.stringify(receipt) + '\n');
   // Only an explicit second owner dispatch may publish an existing verified
   // draft. No rebuild or replace. A separate read-only job verifies the result.
   command('gh', ['release', 'edit', tag, '--repo', repo, '--draft=false', '--verify-tag']);
@@ -252,8 +255,6 @@ if (require.main === module) {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'excaliguard-release-'));
     const receipt = mode === 'prepare' ? prepare(tag, runId, dir, process.env) :
       mode === 'publish' ? publish(tag, runId, dir, process.env) : verifyPublished(tag, dir, process.env);
-    if (mode === 'publish' && process.env.GITHUB_OUTPUT)
-      fs.appendFileSync(process.env.GITHUB_OUTPUT, 'receipt=' + JSON.stringify(receipt) + '\n');
     console.log(JSON.stringify(receipt, null, 2));
   } catch (error) {
     console.error('ExcaliGuard release gate: ' + error.message);

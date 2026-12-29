@@ -70,9 +70,11 @@ that a new environment has already been configured.
    replace assets. Do not edit the draft assets or move tags concurrently;
    the provider does not supply an atomic compare-and-publish transaction.
    Do not publish manually outside this gate.
-4. The same workflow has a separate read-only post-publication job that
-   receives the exact approved promotion receipt and checks the public bytes against its original retained artifact and runs
-   its harmless help smoke. GitHub's built-in token may suppress the
+4. The workflow records the exact approved receipt before it requests publication.
+   After an authorized publish dispatch, a separate read-only job runs even if
+   the promotion step reports an error. It fails on missing evidence, compares
+   the public bytes with the original retained artifact and runs the installer
+   help smoke. GitHub's built-in token may suppress the
    subsequent release event, so the separate job is necessary. A
    release:published event also performs the same check as an independent
    warning path. A post-release mismatch is a failed check, not an

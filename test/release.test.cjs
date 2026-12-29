@@ -20,6 +20,7 @@ function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'excaliguard-release-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const env = {
+    GITHUB_OUTPUT: path.join(dir, 'github-output'),
     GITHUB_REPOSITORY: repo, GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch',
     GITHUB_ACTOR: 'ktogias', GITHUB_TRIGGERING_ACTOR: 'ktogias', GITHUB_SHA: main,
   };
@@ -156,6 +157,19 @@ test('owner prepares a draft from successful exact tag CI, not a local rebuild',
   assert.deepEqual(receipt, f.verify(true));
   assert.equal(f.created().length, 1);
   assert.ok(f.state.calls.some((args) => args[0] === 'sh' && args.at(-1) === '--help'));
+});
+test('a publish cannot start without recording the approved receipt for the read-only check', (t) => {
+  const f = fixture(t);
+  const expected = f.create();
+  f.promote();
+  assert.equal(fs.readFileSync(f.state.env.GITHUB_OUTPUT, 'utf8'), 'receipt=' + JSON.stringify(expected) + '\n');
+  for (const output of [undefined, path.join(f.dir, 'absent', 'output')]) {
+    const broken = fixture(t);
+    broken.create();
+    broken.state.env.GITHUB_OUTPUT = output;
+    assert.throws(broken.promote, /GITHUB_OUTPUT|ENOENT/);
+    assert.equal(broken.published().length, 0);
+  }
 });
 test('release verification checks every page for required jobs and exactly one artifact', (t) => {
   const f = fixture(t);
