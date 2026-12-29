@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 
 function flushDirectory(dir) {
   const fd = fs.openSync(dir, 'r');
@@ -66,8 +66,9 @@ class Recovery {
     this.latest = path.join(directory, this.names[0]);
     this.previous = path.join(directory, this.names[1]);
     this.ids = null;
+    this.lastDigest = null;
     this.lastId = this.prevId = this.unconfirmedId = null;
-    this.latestComplete = this.previousComplete = false;
+    this.latestComplete = this.previousComplete = this.unconfirmedComplete = false;
   }
   // Count snapshots and interrupted writes. Temporary and retained hard
   // links can share an inode with Latest after an interruption.
@@ -122,8 +123,18 @@ class Recovery {
       identity(this.previous) !== this.prevId
     )
       this.start();
+    // Undo or a lost receipt can resubmit the same bytes. Only skip after
+    // checking both file identities and only for a successfully synced copy.
+    const digest = createHash('sha256').update(raw).digest('hex');
+    if (this.lastId && digest === this.lastDigest) return;
     // Keep the last complete drawing if several partial revisions arrive in a row.
-    const rotate = this.lastId && (this.latestComplete || !this.previousComplete);
+    // A failed first directory sync can still leave the only complete
+    // snapshot in Latest. Protect it before replacing it with a partial.
+    const priorId = this.lastId ?? this.unconfirmedId;
+    const priorComplete = this.lastId ? this.latestComplete : this.unconfirmedComplete;
+    const rotate = this.lastId
+      ? priorComplete || !this.previousComplete
+      : priorId && priorComplete && !complete;
     const tmp = path.join(this.directory, '.new-' + randomUUID());
     const back = tmp + '-old';
     // When Previous is the last complete drawing, keep a separate durable
@@ -157,6 +168,7 @@ class Recovery {
         // Remember the unconfirmed drawing separately from the commit.
         // A retry can reuse this folder. Unrelated content must not replace it.
         this.unconfirmedId = identity(this.latest);
+        this.unconfirmedComplete = complete;
         this.ids = ids;
       }
       flushDirectory(this.directory);
@@ -166,13 +178,15 @@ class Recovery {
       // If an earlier mutation succeeded but sync failed, the next write
       // starts a fresh folder rather than rotating uncertain recovery files.
       if (rotate) {
-        this.prevId = this.lastId;
-        this.previousComplete = this.latestComplete;
+        this.prevId = priorId;
+        this.previousComplete = priorComplete;
       }
       this.ids = ids;
       this.latestComplete = complete;
       this.lastId = latestId;
+      this.lastDigest = digest;
       this.unconfirmedId = null;
+      this.unconfirmedComplete = false;
       committed = true;
     } finally {
       // On a failed final sync, leave the durable link visible for recovery.

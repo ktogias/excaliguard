@@ -33,6 +33,21 @@ test('atomic rotation retains the two newest nonempty scenes with private permis
   assert.equal(fs.statSync(r.latest).mode & 0o077, 0);
   assert.equal(fs.readdirSync(r.directory).length, 2);
 });
+test('a duplicate committed payload keeps the previous distinct snapshot', (t) => {
+  const r = setup(t);
+  r.write(scene('a'));
+  r.write(scene('a', 'b'));
+  const latest = r.latest;
+  const id = fs.statSync(latest).ino;
+  r.write(scene('a', 'b'));
+  assert.equal(read(r.previous), scene('a'));
+  assert.equal(fs.statSync(latest).ino, id);
+  fs.writeFileSync(latest, 'external edit');
+  r.write(scene('a', 'b'));
+  assert.notEqual(r.latest, latest);
+  assert.equal(read(latest), 'external edit');
+  assert.equal(read(r.latest), scene('a', 'b'));
+});
 test('empty, deleted or malformed scenes leave the last copy untouched', (t) => {
   const r = setup(t);
   r.write(scene('a'));
@@ -293,6 +308,32 @@ test('persistent directory sync failures do not accumulate recovery folders', (t
     assert.equal(read(r.previous), scene('a'));
     for (const mock of mocks) mock.mock.restore();
   }
+});
+test('a partial retry preserves a complete first copy whose final directory sync failed', (t) => {
+  const r = setup(t);
+  const sync = fs.fsyncSync;
+  let directories = 0;
+  t.mock.method(fs, 'fsyncSync', (fd) => {
+    if (fs.fstatSync(fd).isDirectory() && ++directories === 2) throw Error('final sync');
+    return sync(fd);
+  });
+  const doc = JSON.parse(scene('a'));
+  doc.elements.push({ id: 'b', type: 'image', fileId: 'image' });
+  const partial = JSON.stringify(doc);
+  doc.files.image = { dataURL: 'data:image/png;base64,AAAA' };
+  const complete = JSON.stringify(doc);
+  assert.throws(() => r.write(complete), /final sync/);
+  assert.equal(r.lastId, null);
+  const folder = r.directory;
+  r.write(partial);
+  assert.equal(r.directory, folder);
+  assert.equal(read(r.previous), complete);
+  assert.equal(read(r.latest), partial);
+  r.write(partial);
+  assert.equal(read(r.previous), complete);
+  assert.equal(r.directory, folder);
+  r.write(complete);
+  assert.equal(read(r.previous), complete);
 });
 test('a different drawing preserves an unconfirmed first copy after a failed sync', (t) => {
   const r = setup(t);

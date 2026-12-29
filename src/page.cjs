@@ -206,6 +206,8 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
       }
       seenContent = true;
       const source = api.getFiles();
+      // Check a suspended timer before deciding whether disk backoff applies.
+      if (issue === 'oversized') checkReceipt();
       const rev = revision(els, s, source);
       const missing = missingImage(els, source);
       if (missing) {
@@ -254,11 +256,7 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
         issue = 'oversized';
         return;
       }
-      if (issue === 'oversized') {
-        // A background tab may have skipped the timer while oversized.
-        checkReceipt();
-        issue = '';
-      }
+      if (issue === 'oversized') issue = '';
       // Images can finish loading without an element version change. Match receipts to
       // individual transmissions, including a final capture during pagehide.
       // Replacing an unacknowledged edit must not restart the warning clock.
@@ -275,16 +273,16 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
     control.ack = (ok, receipt) => {
       if (!pending || receipt !== pending) return;
       pending = 0;
+      if (ok) failures = retryAt = 0;
+      else retryAt = Date.now() + Math.min(15000, 500 * 2 ** Math.min(failures++, 5));
       // This ends the wait for the earlier write only. It cannot confirm
       // the oversized revision or dismiss the warning for the current scene.
       if (issue === 'oversized') return;
       issue = ok ? '' : 'write';
       if (ok && !partial) confirmed = submitted;
-      if (ok) failures = retryAt = 0;
-      else {
+      if (!ok) {
         submitted = '';
         changed = true;
-        retryAt = Date.now() + Math.min(15000, 500 * 2 ** Math.min(failures++, 5));
       }
       status();
     };
@@ -443,7 +441,7 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
           return;
         }
         const s = api.getAppState(),
-          els = api.getSceneElements();
+          els = api.getSceneElements().filter((e) => !e.isDeleted);
         if (
           !safeToWrite(a, s) ||
           pending ||

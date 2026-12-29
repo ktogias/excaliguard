@@ -202,6 +202,16 @@ test('collaboration and view-only sessions are excluded', () => {
   e.draw();
   assert.equal(e.copies.length, 0);
 });
+test('a deleted image in undo history does not prevent a named save', async () => {
+  const e = editor();
+  e.draw();
+  await e.manual();
+  e.elements.push({ id: 'old', type: 'image', fileId: 'old', isDeleted: true, version: 1 });
+  e.draw();
+  await e.advance(2500);
+  assert.equal(e.copies.at(-1).elements.length, 2);
+  assert.equal(e.writes.length, 2);
+});
 test('only images referenced by the live scene enter the recovery copy', () => {
   const e = editor();
   e.files.image = { dataURL: 'data:image/png;base64,AA==' };
@@ -455,9 +465,12 @@ test('hiding an oversized edit preserves the disk failure retry delay', async ()
   const e = editor({ limit: 512 });
   e.draw(false);
   e.elements.push({ id: 'large', type: 'text', version: 1, text: 'x'.repeat(512) });
-  e.events.pagehide();
+  e.doc.hidden = true;
+  e.events.visibilitychange();
   assert.match(e.badge.textContent, /too large/);
+  assert.equal(e.copies.length, 1, 'an oversized edit stays out of the pipe when hidden');
   e.elements.pop();
+  e.doc.hidden = false;
   e.events.visibilitychange();
   await e.advance(499);
   assert.equal(e.copies.length, 1);
@@ -469,6 +482,22 @@ test('hiding an oversized edit preserves the disk failure retry delay', async ()
   await e.advance(1);
   assert.equal(e.copies.length, 3);
   e.ack(2);
+  assert.equal(e.badge.textContent, 'Recovery copy ✓');
+});
+test('a disk failure during an oversized edit backs off before sending a smaller revision', async () => {
+  const e = editor({ limit: 512 });
+  e.elements.push({ id: 'a', type: 'rectangle', version: 1 });
+  e.events.pagehide();
+  e.elements.push({ id: 'big', type: 'text', version: 1, text: 'x'.repeat(512) });
+  e.events.pagehide();
+  e.ack(0, false);
+  assert.match(e.badge.textContent, /too large/);
+  e.elements.pop();
+  e.events.visibilitychange();
+  assert.equal(e.copies.length, 1);
+  await e.advance(500);
+  assert.equal(e.copies.length, 2);
+  e.ack(1);
   assert.equal(e.badge.textContent, 'Recovery copy ✓');
 });
 test('a missing receipt is reported and the scene is submitted again', async () => {
