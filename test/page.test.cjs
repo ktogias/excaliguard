@@ -10,7 +10,9 @@ const { hasImageData, maxScene } = require('../src/recovery.cjs');
 // Simulate the editor and advance time explicitly. No network or browser required.
 function editor({ origin = 'https://excalidraw.com', standalone = true, lang = 'en', limit = maxScene } = {}) {
   let now = 10000,
+    nextTimer = 0,
     tick;
+  const timers = new Map();
   const badge = { style: {}, isConnected: true, setAttribute() {} };
   const events = {},
     writes = [],
@@ -72,10 +74,13 @@ function editor({ origin = 'https://excalidraw.com', standalone = true, lang = '
     setInterval(fn) {
       tick = fn;
     },
-    setTimeout() {
-      return 1;
+    setTimeout(fn, delay) {
+      timers.set(++nextTimer, { fn, due: now + delay });
+      return nextTimer;
     },
-    clearTimeout() {},
+    clearTimeout(id) {
+      timers.delete(id);
+    },
     addEventListener(name, fn) {
       events[name] = fn;
     },
@@ -123,7 +128,14 @@ function editor({ origin = 'https://excalidraw.com', standalone = true, lang = '
     },
     async advance(ms, runTimer = true) {
       now += ms;
-      if (runTimer) tick();
+      if (runTimer) {
+        for (const [id, timer] of timers) {
+          if (timer.due > now) continue;
+          timers.delete(id);
+          timer.fn();
+        }
+        tick();
+      }
       await flush();
     },
   };
@@ -625,6 +637,29 @@ test('temporarily viewing an image does not rotate away the previous recovery co
   e.capture();
   assert.equal(e.copies.length, 3);
 });
+test('a skipped named write cannot change image tokens during its final check', async () => {
+  const e = editor();
+  e.elements.push({ id: 'a', type: 'image', fileId: 'img', version: 1 });
+  const original = 'data:image/png;base64,AAAA';
+  e.files.img = { dataURL: original };
+  e.capture();
+  await e.manual();
+  e.elements[0].version++;
+  e.capture();
+  const read = e.file.getFile;
+  e.file.getFile = async function () {
+    e.files.img.dataURL = 'data:image/png;base64,BBBB';
+    return read.call(this);
+  };
+  await e.advance(2500);
+  assert.deepEqual(e.writes, [1]);
+  e.files.img.dataURL = original;
+  e.file.getFile = read;
+  e.capture();
+  assert.equal(e.copies.length, 2);
+  await e.advance(500);
+  assert.deepEqual(e.writes, [1, 1]);
+});
 test('same-length image replacements refresh recovery with or without a file version', () => {
   const e = editor();
   e.elements.push({ id: 'a', type: 'image', fileId: 'img', version: 1 });
@@ -771,10 +806,13 @@ test('another program writing right after a save is a conflict, not a new baseli
 test('ordinary edits wait for a receipt and coalesce to the latest revision', async () => {
   const e = editor();
   e.elements.push({ id: 'a', type: 'rectangle', version: 1 });
-  e.events.visibilitychange();
+  e.events.change(e.elements);
+  assert.equal(e.copies.length, 0);
+  await e.advance(550);
+  assert.equal(e.copies.length, 1);
   for (let i = 0; i < 10; i++) {
     e.elements[0].version++;
-    e.events.visibilitychange();
+    e.events.change(e.elements);
     await e.advance(550);
   }
   assert.equal(e.copies.length, 1);

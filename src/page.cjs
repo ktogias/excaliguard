@@ -136,7 +136,7 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
     // Keep references only for current images. A file can change without
     // changing its ID, length or version. Keep image bytes out of the token.
     let images = new Map(), nextImage = 0;
-    function revision(els, s, files = api.getFiles()) {
+    function revision(els, s, files = api.getFiles(), { compareOnly = false } = {}) {
       const current = new Map();
       function imageToken(id) {
         if (!id) return 0;
@@ -144,8 +144,12 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
         const file = files[id];
         if (!hasImageData(file?.dataURL)) return 0;
         let entry = images.get(id);
-        if (!entry || entry.dataURL !== file.dataURL || entry.version !== file.version)
+        if (!entry || entry.dataURL !== file.dataURL || entry.version !== file.version) {
+          // Tokens start at 1. An unknown image cannot match a confirmed
+          // revision, and a speculative eligibility check must not register it.
+          if (compareOnly) return -1;
           entry = { dataURL: file.dataURL, version: file.version, token: ++nextImage };
+        }
         current.set(id, entry);
         return entry.token;
       }
@@ -159,7 +163,7 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
           imageToken(e.fileId),
         ]),
       ]);
-      images = current;
+      if (!compareOnly) images = current;
       return rev;
     }
     function notice(message) {
@@ -458,7 +462,7 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
           submitted !== rev ||
           Date.now() - changedAt < 2000 ||
           !els.length ||
-          revision(els, s) !== rev ||
+          revision(els, s, api.getFiles(), { compareOnly: true }) !== rev ||
           missingImage(els, api.getFiles())
         )
           return;
