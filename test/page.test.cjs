@@ -490,6 +490,56 @@ test('oversized scenes block both automatic writes until a smaller edit is confi
   await e.advance(1000);
   assert.deepEqual(e.writes, [1, 1]);
 });
+test('same-length image replacements refresh recovery with or without a file version', () => {
+  const e = editor();
+  e.elements.push({ id: 'a', type: 'image', fileId: 'img', version: 1 });
+  const url = 'data:image/png;base64,';
+  e.files.img = { dataURL: url + 'AAAA' };
+  e.capture();
+  e.files.img.dataURL = url + 'BBBB';
+  e.capture();
+  e.files.img.version = 2;
+  e.capture();
+  e.files.img = { ...e.files.img };
+  e.capture();
+  assert.equal(e.copies.length, 3);
+  assert.equal(e.copies[1].files.img.dataURL, url + 'BBBB');
+  assert.equal(e.copies[2].files.img.version, 2);
+});
+test('large writes show a warning at 30 seconds and accept a delayed receipt without retry', async () => {
+  const e = editor();
+  e.draw();
+  await e.manual();
+  e.elements.push({ id: 'a', type: 'image', fileId: 'img', version: 1 });
+  e.files.img = { dataURL: 'data:image/png;base64,' + 'A'.repeat(2 * 1024 * 1024) };
+  e.events.pagehide();
+  await e.advance(30000);
+  assert.match(e.badge.textContent, /unconfirmed.*Ctrl\+S/i);
+  await e.advance(1500);
+  assert.equal(e.copies.length, 2);
+  assert.deepEqual(e.writes, [1]);
+  e.ack(1);
+  await e.advance(1000);
+  assert.deepEqual(e.writes, [1, 2]);
+  assert.equal(e.copies.length, 2);
+});
+test('large writes still time out under continuous edits', async () => {
+  const e = editor({ lang: 'el' });
+  e.elements.push({ id: 'a', type: 'image', fileId: 'img', version: 1 });
+  e.files.img = { dataURL: 'data:image/png;base64,' + 'A'.repeat(2 * 1024 * 1024) };
+  e.events.pagehide();
+  await e.advance(29000);
+  e.elements[0].version++;
+  e.events.pagehide();
+  await e.advance(1000);
+  assert.match(e.badge.textContent, /επιβεβαίωση/);
+  await e.advance(2000);
+  assert.match(e.badge.textContent, /Σφάλμα/);
+  await e.advance(500);
+  assert.equal(e.copies.length, 3);
+  e.ack(2);
+  assert.equal(e.badge.textContent, 'Αντίγραφο ανάκτησης ✓');
+});
 test('a smaller image payload can restore recovery without an element version change', () => {
   const e = editor({ limit: 512 });
   e.elements.push({ id: 'a', type: 'image', fileId: 'img', version: 1 });

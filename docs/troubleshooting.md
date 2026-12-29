@@ -32,6 +32,10 @@ The installer leaves the launcher and files untouched if it cannot validate an e
 
 An older helper's files or Node identity may no longer match. This is not evidence that a different Chrome profile owns the launcher. Preserve the launcher, its backup, the helper, the dedicated browser profile and recovery copies. Restore the matching helper files or configuration from a known good backup or ask for help; do not remove a browser profile to fix this message.
 
+## Recovery unconfirmed
+
+The editor has waited 30 seconds for a receipt. A large drawing may still be syncing. Use **Ctrl+S** and verify your manual save before closing the window. Automatic writes to a named file wait for confirmation. If the warning changes to a failure, check disk space and permissions.
+
 ## Recovery failed or an image is missing
 
 Manually save with Ctrl+S. Check available disk space and permissions. Recovery needs a local filesystem that supports hard links and directory syncing. An incomplete image may still be loading. Wait for the partial recovery warning to clear and inspect the recovered drawing before relying on it. The helper checks whether the image data URL has a nonempty payload, not whether the image decodes. Automatic writes to the named file wait too. If an image never loads, first copy `Previous.excalidraw` from the session folder to a location outside the recovery folder, because it may still contain the image. Then delete the image from the canvas or insert it again. The next complete snapshots replace the previous copy.

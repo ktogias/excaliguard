@@ -9,6 +9,7 @@
 - Compare the file's elements with the saved drawing before accepting it as the autosave baseline.
 - Back off after failed recovery writes, report missing receipts and avoid accumulating folders when directory sync fails.
 - Warn before transmitting an oversized scene and wait for an edit before trying again.
+- Detect image replacements even at the same size. Warn after 30 seconds without a receipt and allow extra time for large writes before retrying.
 - Keep recovery failures visible in zen mode, full screen and narrow windows. Warn when recovery copies exceed 2 GiB.
 - Stop an unresponsive Chrome process started by the installer and ignore a lock left by a crashed one.
 - Allow uninstalling with a damaged helper configuration if the launcher and its backup are recognized.

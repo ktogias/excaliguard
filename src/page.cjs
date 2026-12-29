@@ -52,6 +52,7 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
     let timer,
       pending = 0,
       pendingSince = 0,
+      pendingLimit = 0,
       failures = 0,
       retryAt = 0,
       issue = '',
@@ -77,6 +78,8 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
       function message() {
         if (issue === 'oversized')
           return el ? 'Πολύ μεγάλο σχέδιο · Ctrl+S' : 'Drawing too large · Ctrl+S';
+        if (issue === 'delayed')
+          return el ? 'Αναμονή για επιβεβαίωση · Ctrl+S' : 'Recovery unconfirmed · Ctrl+S';
         if (issue) return el ? 'Σφάλμα ανάκτησης · Ctrl+S' : 'Recovery failed · Ctrl+S';
         if (partial)
           return el ? 'Λείπει εικόνα · Μερική ανάκτηση' : 'Missing image · Partial recovery';
@@ -130,19 +133,34 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
       const { viewBackgroundColor, gridSize, gridStep, gridModeEnabled, lockedMultiSelections } = s;
       return { viewBackgroundColor, gridSize, gridStep, gridModeEnabled, lockedMultiSelections };
     }
+    // Keep references only for current images. A file can change without
+    // changing its ID, length or version. Keep image bytes out of the token.
+    let images = new Map(), nextImage = 0;
     function revision(els, s, files = api.getFiles()) {
-      return JSON.stringify([
+      const current = new Map();
+      function imageToken(id) {
+        if (!id) return 0;
+        if (current.has(id)) return current.get(id).token;
+        const file = files[id];
+        if (!hasImageData(file?.dataURL)) return 0;
+        let entry = images.get(id);
+        if (!entry || entry.dataURL !== file.dataURL || entry.version !== file.version)
+          entry = { dataURL: file.dataURL, version: file.version, token: ++nextImage };
+        current.set(id, entry);
+        return entry.token;
+      }
+      const rev = JSON.stringify([
         settings(s),
         els.map((e) => [
           e.id,
           e.version,
           e.versionNonce,
           e.fileId,
-          // A smaller payload can bring an oversized scene back under the
-          // limit even if the image element and file ID stay unchanged.
-          e.fileId && hasImageData(files[e.fileId]?.dataURL) ? files[e.fileId].dataURL.length : 0,
+          imageToken(e.fileId),
         ]),
       ]);
+      images = current;
+      return rev;
     }
     function notice(message) {
       api.setToast?.({ message, duration: 6000 });
@@ -166,11 +184,13 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
       if (active && !manual && s.fileHandle !== active.file) disarm();
       if (!local(s)) {
         disarm();
+        images.clear();
         status();
         return;
       }
       const els = api.getSceneElements().filter((e) => !e.isDeleted);
       if (!els.length) {
+        images.clear();
         partial = false;
         missingSince = 0;
         submitted = confirmed = '';
@@ -238,7 +258,13 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
       // Images can finish loading without an element version change. Match receipts to
       // individual transmissions, including a final capture during pagehide.
       // Replacing an unacknowledged edit must not restart the warning clock.
-      if (!pending) pendingSince = Date.now();
+      if (!pending) {
+        pendingSince = Date.now();
+        pendingLimit = 30000;
+      }
+      // Warn at 30 s regardless of size. Allow one extra second per full
+      // 1,048,576 UTF-16 units for a slow write, bounded by the scene cap.
+      pendingLimit = Math.max(pendingLimit, 30000 + 1000 * Math.floor(raw.length / 1048576));
       pending = ++sequence;
       send(pending + '\n' + raw);
     }
@@ -474,8 +500,14 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
         return;
       }
       if (!badge.isConnected) document.body.append(badge);
-      // Without a receipt the outcome is unknown. Report it and submit again.
-      if (pending && Date.now() - pendingSince >= 30000) control.ack(false, pending);
+      if (pending) {
+        const elapsed = Date.now() - pendingSince;
+        if (elapsed >= pendingLimit) control.ack(false, pending);
+        else if (elapsed >= 30000 && !issue) {
+          issue = 'delayed';
+          status();
+        }
+      }
       if (changed && !timer) capture();
       if (active) void saveNamed();
     }, 500);
