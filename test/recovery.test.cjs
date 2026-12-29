@@ -294,6 +294,22 @@ test('persistent directory sync failures do not accumulate recovery folders', (t
     for (const mock of mocks) mock.mock.restore();
   }
 });
+test('a different drawing preserves an unconfirmed first copy after a failed sync', (t) => {
+  const r = setup(t);
+  const sync = fs.fsyncSync;
+  let directories = 0;
+  t.mock.method(fs, 'fsyncSync', (fd) => {
+    if (fs.fstatSync(fd).isDirectory() && ++directories === 2) throw Error('final sync');
+    return sync(fd);
+  });
+  assert.throws(() => r.write(scene('a')), /final sync/);
+  const first = r.latest;
+  r.write(scene('b'));
+  assert.notEqual(r.latest, first);
+  assert.equal(read(first), scene('a'));
+  assert.equal(read(r.latest), scene('b'));
+  assert.equal(r.unconfirmedId, null);
+});
 test('an unconfirmed first copy edited elsewhere is left in place', (t) => {
   const r = setup(t);
   const sync = fs.fsyncSync;

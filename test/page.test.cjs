@@ -121,9 +121,9 @@ function editor({ origin = 'https://excalidraw.com', standalone = true, lang = '
       state.fileHandle = result.appState.fileHandle;
       this.capture();
     },
-    async advance(ms) {
+    async advance(ms, runTimer = true) {
       now += ms;
-      tick();
+      if (runTimer) tick();
       await flush();
     },
   };
@@ -498,6 +498,26 @@ test('an oversized revision keeps its warning even if a previous write times out
   assert.match(e.badge.textContent, /too large/);
   e.ack(0);
   assert.match(e.badge.textContent, /too large/);
+});
+test('a smaller edit after an oversized timeout gets its own receipt deadline', async () => {
+  for (const runTimer of [true, false]) {
+    const e = editor({ limit: 512 });
+    e.elements.push({ id: 'a', type: 'rectangle', version: 1 });
+    e.events.pagehide();
+    e.elements.push({ id: 'b', type: 'text', version: 1, text: 'x'.repeat(512) });
+    e.events.pagehide();
+    await e.advance(35000, runTimer);
+    assert.match(e.badge.textContent, /too large/);
+    e.elements.pop();
+    e.elements[0].version++;
+    e.events.pagehide();
+    e.ack(0);
+    await e.advance(500);
+    await e.advance(1000);
+    assert.equal(e.copies.length, 2, 'no immediate duplicate of the smaller revision');
+    e.ack(1);
+    assert.equal(e.badge.textContent, 'Recovery copy ✓');
+  }
 });
 test('a manual conflict never promises an unconfirmed recovery copy', async () => {
   for (const lang of ['en', 'el']) {

@@ -255,7 +255,11 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
         issue = 'oversized';
         return;
       }
-      if (issue === 'oversized') issue = '';
+      if (issue === 'oversized') {
+        // A background tab may have skipped the timer while oversized.
+        checkReceipt();
+        issue = '';
+      }
       // Images can finish loading without an element version change. Match receipts to
       // individual transmissions, including a final capture during pagehide.
       // Replacing an unacknowledged edit must not restart the warning clock.
@@ -285,6 +289,15 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
       }
       status();
     };
+    function checkReceipt() {
+      if (!pending) return;
+      const elapsed = Date.now() - pendingSince;
+      if (elapsed >= pendingLimit) control.ack(false, pending);
+      else if (elapsed >= 30000 && !issue) {
+        issue = 'delayed';
+        status();
+      }
+    }
     function schedule(elements) {
       // Observe a clear at event time, even when the next captured scene has
       // already been redrawn. An explicitly saved empty scene can still arm.
@@ -504,14 +517,7 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
         return;
       }
       if (!badge.isConnected) document.body.append(badge);
-      if (pending && issue !== 'oversized') {
-        const elapsed = Date.now() - pendingSince;
-        if (elapsed >= pendingLimit) control.ack(false, pending);
-        else if (elapsed >= 30000 && !issue) {
-          issue = 'delayed';
-          status();
-        }
-      }
+      checkReceipt();
       if (changed && !timer) capture();
       if (active) void saveNamed();
     }, 500);

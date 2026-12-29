@@ -154,6 +154,8 @@ class Recovery {
       fs.renameSync(tmp, this.latest);
       replaced = true;
       if (!this.lastId) {
+        // Remember the unconfirmed drawing separately from the commit.
+        // A retry can reuse this folder. Unrelated content must not replace it.
         this.unconfirmedId = identity(this.latest);
         this.ids = ids;
       }
@@ -170,6 +172,7 @@ class Recovery {
       this.ids = ids;
       this.latestComplete = complete;
       this.lastId = latestId;
+      this.unconfirmedId = null;
       committed = true;
     } finally {
       // On a failed final sync, leave the durable link visible for recovery.

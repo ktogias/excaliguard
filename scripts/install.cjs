@@ -218,7 +218,7 @@ function inspect(dirs, removing = false) {
     stock = readFile(original);
   if (stock !== null && !originalFor(stock, profile))
     throw Error('Unrecognized launcher backup. No changes made.');
-  const managed = stock !== null && managedLauncher(current, dest, removing);
+  const managed = stock !== null && current !== null && managedLauncher(current, dest, removing);
   if (current !== null && !managed && !originalFor(current, profile))
     throw Error('Another Chrome profile owns ' + entry + '. Its launcher will not be overwritten.');
   if (fs.existsSync(dest) && stock === null)

@@ -281,6 +281,15 @@ test('installer reports actual spawn failure and preserves existing launcher', {
   assert.doesNotMatch(result.stderr, /stopped the process/);
   assert.equal(fs.readFileSync(dirs.entry, 'utf8'), original);
 });
+test('a verified backup alone does not count as an active managed launcher', (t) => {
+  const { dirs, original, config } = fixture(t);
+  installHelper(dirs, original, config, '/usr/bin/xdg-open');
+  fs.renameSync(dirs.entry, dirs.entry + '.saved');
+  const state = inspect(dirs);
+  assert.equal(state.current, null);
+  assert.equal(state.managed, false);
+  assert.equal(state.stock, original);
+});
 test('a failed first install preserves the original launcher and profile without a partial helper', (t) => {
   const { dirs, original, config } = fixture(t);
   const marker = path.join(dirs.profile, 'profile-data');
