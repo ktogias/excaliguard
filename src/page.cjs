@@ -337,7 +337,16 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
         key === 'lastCommittedPoint' ? undefined : value,
       );
     }
-    // Take the baseline from a file that contains the elements just saved. Metadata
+    // Keep immutable data URL references from before the save. The editor can
+    // mutate its file entries while the write is pending and omit unused files.
+    function expectedSave(els, s, files) {
+      const data = new Map();
+      for (const { fileId } of els) {
+        if (fileId) data.set(fileId, files[fileId]?.dataURL);
+      }
+      return { scene: signature(els, s.viewBackgroundColor), data };
+    }
+    // Take the baseline from a file that contains the drawing just saved. Metadata
     // alone could adopt another program's write as our own and overwrite it later.
     async function savedMeta(h, expected) {
       const f = await h.getFile();
@@ -345,8 +354,12 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
       // actually read can give evidence of a conflicting edit.
       const contents = await f.text();
       try {
-        const { elements, appState } = JSON.parse(contents);
-        return signature(elements, appState.viewBackgroundColor) === expected ? stat(f) : null;
+        const { elements, appState, files } = JSON.parse(contents);
+        if (signature(elements, appState.viewBackgroundColor) !== expected.scene) return null;
+        for (const [id, dataURL] of expected.data) {
+          if (files?.[id]?.dataURL !== dataURL) return null;
+        }
+        return stat(f);
       } catch {
         return null;
       }
@@ -368,8 +381,9 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
         try {
           const s = api.getAppState(),
             els = api.getSceneElements().filter((e) => !e.isDeleted),
-            rev = revision(els, s),
-            expected = signature(els, s.viewBackgroundColor);
+            files = api.getFiles(),
+            rev = revision(els, s, files),
+            expected = expectedSave(els, s, files);
           // A new explicit save of an empty drawing is allowed to arm it.
           // Invalidate any earlier authorization before beginning this attempt.
           if (!els.length && (seenContent || active?.hadContent)) disarm();
@@ -461,7 +475,8 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
           return;
         }
         const s = api.getAppState(),
-          els = api.getSceneElements().filter((e) => !e.isDeleted);
+          els = api.getSceneElements().filter((e) => !e.isDeleted),
+          files = api.getFiles();
         if (
           !safeToWrite(a, s) ||
           pending ||
@@ -471,11 +486,11 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
           submitted !== rev ||
           Date.now() - changedAt < 2000 ||
           !els.length ||
-          revision(els, s, api.getFiles(), { compareOnly: true }) !== rev ||
-          missingImage(els, api.getFiles())
+          revision(els, s, files, { compareOnly: true }) !== rev ||
+          missingImage(els, files)
         )
           return;
-        const expected = signature(els, s.viewBackgroundColor);
+        const expected = expectedSave(els, s, files);
         const result = await save.call(
           actions.saveToActiveFile,
           api.getSceneElementsIncludingDeleted(),

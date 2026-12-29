@@ -37,7 +37,7 @@ function editor({ origin = 'https://excalidraw.com', standalone = true, lang = '
   const save = {
     async perform(list, s) {
       writes.push(list.length);
-      file.content = JSON.stringify({ elements: list, appState: { viewBackgroundColor: s.viewBackgroundColor } });
+      file.content = JSON.stringify({ elements: list, appState: { viewBackgroundColor: s.viewBackgroundColor }, files });
       file.modified++;
       return { appState: { fileHandle: file } };
     },
@@ -866,6 +866,60 @@ test('another program writing right after a save is a conflict, not a new baseli
     assert.equal(e.writes.length, count);
     assert.equal(e.file.content, external);
   }
+});
+test('a replaced or missing image after a manual or automatic save blocks the next write', async () => {
+  for (const manual of [true, false]) {
+    for (const change of ['replace', 'remove', 'omit files']) {
+      const e = editor();
+      e.elements.push({ type: 'image', fileId: 'img', id: 'a', version: 1 });
+      e.files.img = { dataURL: 'data:image/png;base64,AAAA' };
+      e.capture();
+      if (!manual) {
+        await e.manual();
+        e.draw();
+      }
+      const original = e.file.getFile;
+      let reads = 0, external;
+      e.file.getFile = async function () {
+        if (++reads === (manual ? 1 : 2)) {
+          const doc = JSON.parse(this.content);
+          if (change === 'replace') doc.files.img.dataURL = 'data:image/png;base64,BBBB';
+          else if (change === 'remove') delete doc.files.img;
+          else delete doc.files;
+          this.content = external = JSON.stringify(doc);
+          this.modified++;
+        }
+        return original.call(this);
+      };
+      if (manual) await e.manual();
+      else await e.advance(2100);
+      assert.match(e.badge.textContent, /File changed/, change);
+      e.draw();
+      await e.advance(3100);
+      assert.equal(e.writes.length, manual ? 1 : 2);
+      assert.equal(e.file.content, external);
+      assert.equal(e.copies.at(-1).files.img.dataURL, e.files.img.dataURL);
+    }
+  }
+});
+test('matching image saves ignore unused files and keep the data from the start of the save', async () => {
+  const e = editor();
+  e.elements.push({ type: 'image', fileId: 'img', id: 'a', version: 1 });
+  e.files.img = { dataURL: 'data:image/png;base64,AAAA' };
+  e.files.unused = { dataURL: 'data:image/png;base64,CCCC' };
+  const original = e.file.getFile;
+  e.file.getFile = async function () {
+    const doc = JSON.parse(this.content);
+    delete doc.files.unused;
+    this.content = JSON.stringify(doc);
+    return original.call(this);
+  };
+  const saving = e.manual();
+  e.files.img.dataURL = 'data:image/png;base64,BBBB';
+  await saving;
+  await e.advance(2100);
+  assert.deepEqual(e.writes, [1, 1]);
+  assert.equal(JSON.parse(e.file.content).files.img.dataURL, e.files.img.dataURL);
 });
 test('ordinary edits wait for a receipt and coalesce to the latest revision', async () => {
   const e = editor();
