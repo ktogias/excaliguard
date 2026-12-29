@@ -216,6 +216,12 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
         if (!closing && !document.hidden && Date.now() - missingSince < 1800) return;
       } else missingSince = 0;
       if (rev !== submitted || missing !== partial) {
+        // A slow writer should not collect a queue of full drawings. Read
+        // the latest state on receipt, except when the page may disappear.
+        if (pending && !closing) {
+          changed = true;
+          return;
+        }
         // Back off after failed writes, but always try once more on hide or close.
         if (!closing && Date.now() < retryAt) {
           changed = true;
@@ -284,6 +290,7 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
         submitted = '';
         changed = true;
       }
+      if (ok && changed && !timer) capture();
       status();
     };
     function checkReceipt() {

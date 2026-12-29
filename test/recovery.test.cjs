@@ -333,6 +333,7 @@ test('a partial retry preserves a complete first copy whose final directory sync
   assert.equal(read(r.previous), complete);
   assert.equal(r.directory, folder);
   r.write(complete);
+  assert.equal(read(r.latest), complete);
   assert.equal(read(r.previous), complete);
 });
 test('a different drawing preserves an unconfirmed first copy after a failed sync', (t) => {

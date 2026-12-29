@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Keep the last complete drawing during consecutive partial saves.
+- Protect complete provisional copies after a failed sync and avoid rotating a duplicate over the previous drawing.
+- Combine ordinary edits while a recovery write is pending and flush changes on hide or close.
 - Match receipts to individual snapshots and submit final edits during window close.
 - Check the primary launcher and complete profile arguments before changing a desktop entry.
 - Cancel stale manual-save activation after clearing a nonempty drawing and keep recovery session paths coherent when a new folder cannot be synced.

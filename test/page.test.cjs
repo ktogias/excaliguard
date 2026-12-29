@@ -768,6 +768,26 @@ test('another program writing right after a save is a conflict, not a new baseli
     assert.equal(e.file.content, external);
   }
 });
+test('ordinary edits wait for a receipt and coalesce to the latest revision', async () => {
+  const e = editor();
+  e.elements.push({ id: 'a', type: 'rectangle', version: 1 });
+  e.events.visibilitychange();
+  for (let i = 0; i < 10; i++) {
+    e.elements[0].version++;
+    e.events.visibilitychange();
+    await e.advance(550);
+  }
+  assert.equal(e.copies.length, 1);
+  e.ack(0);
+  await e.advance(500);
+  assert.equal(e.copies.length, 2);
+  assert.equal(e.copies[1].elements[0].version, 11);
+  e.elements[0].version++;
+  e.events.pagehide();
+  assert.equal(e.copies.length, 3, 'closing must still flush the latest edit');
+  e.ack(2);
+  assert.equal(e.badge.textContent, 'Recovery copy ✓');
+});
 test('continuous edits do not postpone a missing receipt warning', async () => {
   const e = editor();
   e.elements.push({ id: 'a', type: 'rectangle', version: 1 });
