@@ -249,9 +249,9 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
         if (!(error instanceof RangeError)) throw error;
       }
       if (raw === undefined || raw.length > maxScene) {
-        // Keep submitted so this revision is not retried. A smaller edit can
-        // start a new transmission, but a previous receipt cannot authorize it.
-        pending = failures = retryAt = 0;
+        // Keep submitted so this revision is not retried. Keep the clock
+        // for an outstanding write across edits that cross the size limit.
+        failures = retryAt = 0;
         issue = 'oversized';
         return;
       }
@@ -272,6 +272,9 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
     control.ack = (ok, receipt) => {
       if (!pending || receipt !== pending) return;
       pending = 0;
+      // This ends the wait for the earlier write only. It cannot confirm
+      // the oversized revision or dismiss the warning for the current scene.
+      if (issue === 'oversized') return;
       issue = ok ? '' : 'write';
       if (ok && !partial) confirmed = submitted;
       if (ok) failures = retryAt = 0;
@@ -323,8 +326,8 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
       conflict = true;
       notice(
         el
-          ? 'Το αρχείο άλλαξε στον δίσκο. Κράτησα αντίγραφο ανάκτησης. Ctrl+Shift+S για νέο αρχείο.'
-          : 'The file changed on disk. A recovery copy was saved. Use Ctrl+Shift+S to save under a new name.',
+          ? 'Το αρχείο άλλαξε στον δίσκο. Πάτησε Ctrl+Shift+S για αποθήκευση με νέο όνομα.'
+          : 'The file changed on disk. Use Ctrl+Shift+S to save under a new name.',
       );
     }
     // Authorize in-place writes only after the editor itself reports a successful explicit save.
@@ -501,7 +504,7 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
         return;
       }
       if (!badge.isConnected) document.body.append(badge);
-      if (pending) {
+      if (pending && issue !== 'oversized') {
         const elapsed = Date.now() - pendingSince;
         if (elapsed >= pendingLimit) control.ack(false, pending);
         else if (elapsed >= 30000 && !issue) {

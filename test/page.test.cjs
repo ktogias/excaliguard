@@ -466,6 +466,56 @@ test('a missing receipt is reported and the scene is submitted again', async () 
   e.ack(1);
   assert.equal(e.badge.textContent, 'Recovery copy ✓');
 });
+test('oversized edits cannot restart a missing receipt deadline', async () => {
+  const e = editor({ limit: 512 });
+  e.elements.push({ id: 'a', type: 'rectangle', version: 1 });
+  e.events.pagehide();
+  for (let i = 0; i < 3; i++) {
+    await e.advance(9000);
+    e.elements.push({ id: 'b', type: 'text', version: 1, text: 'x'.repeat(512) });
+    e.events.pagehide();
+    assert.match(e.badge.textContent, /too large/);
+    e.elements.pop();
+    e.elements[0].version++;
+    e.events.pagehide();
+    e.ack(i);
+    await e.advance(1000);
+  }
+  assert.equal(e.copies.length, 4);
+  assert.match(e.badge.textContent, /failed/);
+  await e.advance(500);
+  e.ack(4);
+  assert.equal(e.badge.textContent, 'Recovery copy ✓');
+});
+test('an oversized revision keeps its warning even if a previous write times out', async () => {
+  const e = editor({ limit: 512 });
+  e.elements.push({ id: 'a', type: 'rectangle', version: 1 });
+  e.events.pagehide();
+  e.elements.push({ id: 'b', type: 'text', version: 1, text: 'x'.repeat(512) });
+  e.events.pagehide();
+  await e.advance(35000);
+  assert.equal(e.copies.length, 1);
+  assert.match(e.badge.textContent, /too large/);
+  e.ack(0);
+  assert.match(e.badge.textContent, /too large/);
+});
+test('a manual conflict never promises an unconfirmed recovery copy', async () => {
+  for (const lang of ['en', 'el']) {
+    const e = editor({ lang, limit: 1 });
+    let message;
+    e.app.api.setToast = (toast) => { message = toast.message; };
+    e.draw();
+    const original = e.file.getFile;
+    e.file.getFile = async function () {
+      this.content = '{}';
+      return original.call(this);
+    };
+    await e.manual();
+    assert.equal(e.copies.length, 0);
+    assert.match(message, /Ctrl\+Shift\+S/);
+    assert.doesNotMatch(message, /recovery copy|αντίγραφο ανάκτησης/i);
+  }
+});
 test('oversized scenes block both automatic writes until a smaller edit is confirmed', async () => {
   const e = editor({ limit: 512 });
   e.draw();
