@@ -8,7 +8,10 @@ const install = require('../src/page.cjs');
 const { hasImageData, maxScene } = require('../src/recovery.cjs');
 
 // Simulate the editor and advance time explicitly. No network or browser required.
-function editor({ origin = 'https://excalidraw.com', standalone = true, lang = 'en', limit = maxScene, beforeSend, afterWrite } = {}) {
+function editor({
+  origin = 'https://excalidraw.com', standalone = true, lang = 'en', limit = maxScene,
+  beforeSend, afterWrite, saveAs,
+} = {}) {
   let now = 10000,
     nextTimer = 0,
     tick;
@@ -46,7 +49,7 @@ function editor({ origin = 'https://excalidraw.com', standalone = true, lang = '
   const app = {
     props: { isCollaborating: false },
     actionManager: {
-      actions: { saveToActiveFile: save, saveFileToDisk: { perform: save.perform } },
+      actions: { saveToActiveFile: save, saveFileToDisk: { perform: saveAs || save.perform } },
     },
     api: {
       getSceneElements: () => elements,
@@ -850,6 +853,77 @@ test('a stale automatic read cannot cancel a newer manual save', async () => {
     e.draw();
     await e.advance(2100);
     assert.deepEqual(e.writes, stage === 'preflight' ? [1, 3, 4] : [1, 2, 3, 4], stage);
+  }
+});
+test('canceling Save As keeps a verified automatic write on the original file', async () => {
+  for (const stage of ['write', 'read-back']) {
+    for (const cancelFirst of [true, false]) {
+      let finish, cancel;
+      const gate = () => new Promise((resolve) => { finish = resolve; });
+      const e = editor({
+        afterWrite: (size) => stage === 'write' && size === 2 ? gate() : undefined,
+        saveAs: () => new Promise((resolve) => { cancel = () => resolve(false); }),
+      });
+      e.draw();
+      await e.manual();
+      const original = e.file.getFile;
+      let reads = 0;
+      e.file.getFile = async function () {
+        if (stage === 'read-back' && ++reads === 2) await gate();
+        return original.call(this);
+      };
+      e.draw();
+      await e.advance(2100);
+      assert.equal(typeof finish, 'function');
+      const dialog = e.app.actionManager.actions.saveFileToDisk.perform(e.elements, e.state);
+      if (cancelFirst) {
+        cancel();
+        await dialog;
+      }
+      finish();
+      await flush();
+      if (!cancelFirst) {
+        cancel();
+        await dialog;
+      }
+      e.draw();
+      await e.advance(2100);
+      assert.deepEqual(e.writes, [1, 2, 3], stage);
+      assert.equal(e.badge.textContent, 'Autosave ✓');
+    }
+  }
+});
+test('canceling Save As cannot hide a failed automatic read or a content conflict', async () => {
+  for (const conflict of [true, false]) {
+    let cancel, resume, message;
+    const e = editor({
+      saveAs: () => new Promise((resolve) => { cancel = () => resolve(false); }),
+    });
+    e.app.api.setToast = (args) => { message = args.message; };
+    e.draw();
+    await e.manual();
+    const original = e.file.getFile;
+    let reads = 0;
+    e.file.getFile = async function () {
+      if (++reads === 2) {
+        await new Promise((resolve) => { resume = resolve; });
+        if (!conflict) throw Error('cannot read');
+        this.content = '{';
+      }
+      return original.call(this);
+    };
+    e.draw();
+    await e.advance(2100);
+    const dialog = e.app.actionManager.actions.saveFileToDisk.perform(e.elements, e.state);
+    resume();
+    await flush();
+    assert.equal(message, undefined);
+    cancel();
+    await dialog;
+    assert.match(message, conflict ? /changed on disk/ : /Autosave stopped/);
+    e.draw();
+    await e.advance(2100);
+    assert.deepEqual(e.writes, [1, 2]);
   }
 });
 test('a failed read after saving stops named writes without claiming an external edit', async () => {

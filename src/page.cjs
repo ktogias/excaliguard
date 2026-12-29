@@ -375,6 +375,22 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
           : 'The file changed on disk. Use Ctrl+Shift+S to save under a new name.',
       );
     }
+    // A successful explicit save replaces the activation, even for the same
+    // handle. A failed or cancelled attempt can leave the old one in use.
+    function stopNamed(a, reason) {
+      if (a !== active) return;
+      if (manual) {
+        a.pendingFailure = reason;
+        return;
+      }
+      if (reason === 'conflict') return conflicted();
+      disarm();
+      notice(
+        el
+          ? 'Η αυτόματη αποθήκευση στο αρχείο σταμάτησε. Το αντίγραφο ανάκτησης διατηρείται. Πάτησε Ctrl+S.'
+          : 'Autosave stopped. Recovery is still active. Press Ctrl+S.',
+      );
+    }
     // Authorize in-place writes only after the editor itself reports a successful explicit save.
     function observe(action) {
       const original = action.perform;
@@ -419,6 +435,7 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
           return result;
         } finally {
           manual--;
+          if (!manual && active?.pendingFailure) stopNamed(active, active.pendingFailure);
           schedule();
         }
       };
@@ -467,8 +484,7 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
       )
         return;
       busy = true;
-      // Ctrl+S or Save As may take over during any awaited operation.
-      // Only that newer save may decide whether its file is in conflict.
+      // Ctrl+S or Save As can supersede an automatic write during preflight.
       const attempt = generation;
       const current = () => a === active && attempt === generation && !manual;
       try {
@@ -477,7 +493,7 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
         if (!current()) return;
         const before = await meta(a.file);
         if (!current()) return;
-        if (before !== a.fingerprint) return conflicted();
+        if (before !== a.fingerprint) return stopNamed(a, 'conflict');
         const s = api.getAppState(),
           els = api.getSceneElements().filter((e) => !e.isDeleted),
           files = api.getFiles();
@@ -502,22 +518,17 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
           null,
           app,
         );
-        if (!current()) return;
+        // Once the write was issued, keep its verified baseline for the same
+        // activation in case the user cancels a concurrent Save As dialog.
+        if (a !== active) return;
         if (result?.appState?.fileHandle !== a.file) throw Error('save');
         const fingerprint = await savedMeta(a.file, expected);
-        if (!current()) return;
-        if (!fingerprint) return conflicted();
+        if (a !== active) return;
+        if (!fingerprint) return stopNamed(a, 'conflict');
         a.fingerprint = fingerprint;
         a.rev = rev;
       } catch {
-        if (current()) {
-          disarm();
-          notice(
-            el
-              ? 'Η αυτόματη αποθήκευση στο αρχείο σταμάτησε. Το αντίγραφο ανάκτησης διατηρείται. Πάτησε Ctrl+S.'
-              : 'Autosave stopped. Recovery is still active. Press Ctrl+S.',
-          );
-        }
+        stopNamed(a, 'unavailable');
       } finally {
         busy = false;
         status();
