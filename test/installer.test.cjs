@@ -338,6 +338,31 @@ test('installer reports actual spawn failure and preserves existing launcher', {
   assert.doesNotMatch(result.stderr, /stopped the process/);
   assert.equal(fs.readFileSync(dirs.entry, 'utf8'), original);
 });
+test('a profile that becomes busy during setup prevents the PWA browser launch', {
+  skip: process.getuid() === 0 && 'Installer intentionally refuses UID 0 before browser startup',
+}, (t) => {
+  const { dirs, original } = fixture(t);
+  const script = (name, body) => {
+    const file = path.join(dirs.home, name);
+    fs.writeFileSync(file, '#!/bin/sh\n' + body + '\n', { mode: 0o700 });
+    return file;
+  };
+  script('xdg-open', 'exit 0');
+  // The documents lookup runs after the first profile check.
+  script('xdg-user-dir', ': > "$PROFILE/SingletonSocket"');
+  const browser = script('fake-chrome', ': > "$HOME/started"');
+  const result = spawnSync(process.execPath, [path.join(__dirname, '../scripts/install.cjs')], {
+    env: { HOME: dirs.home, PROFILE: dirs.profile, PATH: dirs.home, CHROME_BIN: browser, DISPLAY: ':fixture' },
+    encoding: 'utf8', timeout: 5000,
+  });
+  assert.ifError(result.error);
+  assert.ok(fs.existsSync(path.join(dirs.profile, 'SingletonSocket')));
+  assert.ok(!fs.existsSync(path.join(dirs.home, 'started')), 'Chrome must not be started');
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /Close the dedicated/);
+  assert.equal(fs.readFileSync(dirs.entry, 'utf8'), original);
+  assert.ok(!fs.existsSync(dirs.dest));
+});
 test('a verified backup alone does not count as an active managed launcher', (t) => {
   const { dirs, original, config } = fixture(t);
   installHelper(dirs, original, config, '/usr/bin/xdg-open');

@@ -214,6 +214,12 @@ function profileInUse(profile) {
   }
   return true;
 }
+function requireIdleProfile(profile) {
+  if (profileInUse(profile))
+    throw Error(
+      'Close the dedicated Excalidraw application and retry. If it crashed, open and close it once first.',
+    );
+}
 function inspect(dirs, removing = false) {
   const { base, dest, entry, profile, original } = dirs;
   for (const d of [base, dest, profile]) requireDirectory(d);
@@ -242,10 +248,7 @@ function inspect(dirs, removing = false) {
     !fs.existsSync(path.join(base, '.autosave-profile'))
   )
     throw Error('An existing profile has no matching launcher. Check ' + profile);
-  if (profileInUse(profile))
-    throw Error(
-      'Close the dedicated Excalidraw application and retry. If it crashed, open and close it once first.',
-    );
+  requireIdleProfile(profile);
   return { current, stock, managed };
 }
 
@@ -264,6 +267,8 @@ function replaceEntry(dirs, text) {
   if (command('update-desktop-database')) spawnSync('update-desktop-database', [dirs.appDir]);
 }
 async function installPwa(chrome, profile) {
+  // The user may have opened the app during setup. Chrome owns the actual lock.
+  requireIdleProfile(profile);
   const browser = start(chrome, profile, ['--no-startup-window']);
   let call;
   try {
