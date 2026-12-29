@@ -59,7 +59,23 @@ test('a different Chrome profile or unknown directory is left untouched', (t) =>
   assert.throws(() => inspect(dirs), /Another Chrome profile/);
   fs.writeFileSync(dirs.entry, original);
   fs.mkdirSync(dirs.dest);
-  assert.throws(() => inspect(dirs), /Unknown installation/);
+  const unrelated = path.join(dirs.dest, 'unrelated');
+  fs.writeFileSync(unrelated, 'keep');
+  assert.throws(() => inspect(dirs), /Unknown installation.*unrelated.*move it aside/);
+  assert.equal(fs.readFileSync(unrelated, 'utf8'), 'keep');
+});
+test('an interrupted upgrade points to the prior helper without modifying the only backup', (t) => {
+  const { dirs, original, config } = fixture(t);
+  installHelper(dirs, original, config, '/usr/bin/xdg-open');
+  const previous = path.join(dirs.base, '.previous-fixture');
+  fs.renameSync(dirs.dest, previous);
+  for (const removing of [true, false]) {
+    assert.throws(() => inspect(dirs, removing), /original\.desktop\.bak.*\.previous-/);
+    assert.equal(fs.existsSync(dirs.dest), false);
+    assert.equal(fs.readFileSync(path.join(previous, 'original.desktop.bak'), 'utf8'), original);
+  }
+  fs.renameSync(previous, dirs.dest);
+  assert.equal(inspect(dirs).managed, true);
 });
 test('a missing launcher backup blocks upgrade and removal with a repair diagnostic', (t) => {
   const { dirs, original, config } = fixture(t);

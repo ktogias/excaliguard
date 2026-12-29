@@ -22,7 +22,11 @@ Chrome can use the same desktop filename for different profiles. The same warnin
 
 ## Missing launcher backup
 
-The installer found a helper directory or a marked launcher but could not find `original.desktop.bak`. Keep the launcher, helper directory, Chrome profile and recovery copies. If you have the original backup for this exact profile, restore it at the path printed by the installer. Do not copy the managed launcher into that location. If you cannot identify a matching backup, leave the files in place and ask for help.
+Keep the launcher, helper directory, Chrome profile and recovery copies. A marked launcher needs its matching `original.desktop.bak`. Do not copy the managed launcher into that location.
+
+After an interrupted upgrade, check the hidden `.previous-*` directories next to `autosave`. A directory may still hold the previous helper, its configuration and its original launcher backup. Confirm that the profile and launcher match. If `autosave` is absent, restoring the matching helper directory as a whole also restores its configuration. If only the backup is missing, restore the verified matching backup at the path the installer prints. Never overwrite another installation. When in doubt, keep all copies and ask for help.
+
+An unmarked launcher and an existing `autosave` directory can instead mean that an unrelated directory occupies the expected path. Only if you have verified it is unrelated, preserve it by moving it aside before retrying.
 
 ## Installer asks you to close Excalidraw
 
