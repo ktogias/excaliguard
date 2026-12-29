@@ -560,6 +560,23 @@ test('an oversized revision keeps its warning even if a previous write times out
   e.ack(0);
   assert.match(e.badge.textContent, /too large/);
 });
+test('a late successful receipt releases a smaller queued edit without waiting for a poll', () => {
+  const e = editor({ limit: 512 });
+  e.elements.push({ id: 'a', type: 'rectangle', version: 1 });
+  e.events.pagehide();
+  e.elements.push({ id: 'b', type: 'text', version: 1, text: 'x'.repeat(512) });
+  e.events.pagehide();
+  e.elements.pop();
+  e.elements[0].version++;
+  e.events.visibilitychange();
+  assert.equal(e.copies.length, 1);
+  e.ack(0);
+  assert.equal(e.copies.length, 2);
+  assert.equal(e.copies[1].elements[0].version, 2);
+  assert.match(e.badge.textContent, /Saving/);
+  e.ack(1);
+  assert.equal(e.badge.textContent, 'Recovery copy ✓');
+});
 test('a smaller edit after an oversized timeout gets its own receipt deadline', async () => {
   for (const runTimer of [true, false]) {
     const e = editor({ limit: 512 });
@@ -763,6 +780,37 @@ test('a recovery failure stays visible in zen mode and clears with the canvas', 
   e.elements.length = 0;
   e.capture();
   assert.equal(e.badge.hidden, true);
+});
+test('a failed read after saving stops named writes without claiming an external edit', async () => {
+  for (const manual of [true, false]) {
+    const e = editor();
+    e.draw();
+    if (!manual) {
+      await e.manual();
+      e.draw();
+    }
+    let message;
+    e.app.api.setToast = (toast) => { message = toast.message; };
+    const read = e.file.getFile;
+    e.file.getFile = async function () {
+      const file = await read.call(this);
+      file.text = async () => { throw Error('read interrupted'); };
+      return file;
+    };
+    if (manual) await e.manual();
+    else await e.advance(2500);
+    assert.match(message, /unavailable|Autosave stopped/);
+    assert.doesNotMatch(e.badge.textContent, /File changed/);
+    const writes = e.writes.length;
+    e.file.getFile = read;
+    e.draw();
+    await e.advance(2500);
+    assert.equal(e.writes.length, writes);
+    await e.manual();
+    e.draw();
+    await e.advance(2500);
+    assert.equal(e.writes.length, writes + 2);
+  }
 });
 test('another program writing right after a save is a conflict, not a new baseline', async () => {
   const theirs = (change) => (content) => {

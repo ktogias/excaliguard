@@ -203,6 +203,14 @@ test('a stale Chrome socket blocks only while its recorded process may be runnin
     else assert.equal(inspect(dirs).managed, false);
   }
 });
+test('insufficient permission to probe the profile owner fails closed with a diagnostic', (t) => {
+  const { dirs, original } = fixture(t);
+  fs.writeFileSync(path.join(dirs.profile, 'SingletonSocket'), '');
+  fs.symlinkSync(os.hostname() + '-42', path.join(dirs.profile, 'SingletonLock'));
+  t.mock.method(process, 'kill', () => { throw Object.assign(Error('probe denied'), { code: 'EPERM' }); });
+  assert.throws(() => inspect(dirs), /EPERM/);
+  assert.equal(fs.readFileSync(dirs.entry, 'utf8'), original);
+});
 test('uninstall restores the verified launcher despite a damaged configuration', (t) => {
   for (const damage of [
     (file) => fs.writeFileSync(file, '{'),

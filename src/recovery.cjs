@@ -139,9 +139,9 @@ class Recovery {
     const back = tmp + '-old';
     // When Previous is the last complete drawing, keep a separate durable
     // link to the acknowledged partial Latest until its replacement commits.
-    const retained = !rotate && this.lastId && path.join(this.directory,
-      this.names[2] +
-      randomUUID() + '.excalidraw');
+    const retained = !rotate && this.lastId
+      ? path.join(this.directory, this.names[2] + randomUUID() + '.excalidraw')
+      : null;
     let linked = false, backupLinked = false, replaced = false, committed = false;
     const fd = fs.openSync(tmp, 'wx', 0o600);
     try {

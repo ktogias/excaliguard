@@ -24,6 +24,8 @@ Chrome can use the same desktop filename for different profiles. The installer s
 
 Close every window of the dedicated app and retry. After a crash the installer ignores a leftover Chrome socket only if the lock names this computer and contains a valid process ID that the installer confirms is no longer running. A lock from another host or a missing, malformed or unreadable lock leaves the profile state unknown, so the installer stops. If the message remains, open and close Excalidraw once so Chrome can replace the lock.
 
+If you see `EPERM` or `EACCES`, the installer lacks permission to inspect the lock or the process. Use the account that owns the dedicated profile. Check the permissions before retrying. Keep the profile and its lock files intact.
+
 ## Installer reports an invalid or missing helper configuration
 
 The installer leaves the launcher and files untouched if it cannot validate an existing marked helper's `config.json`. Preserve the helper directory, launcher backup, profile and recovery copies. You can still run `./install.sh --uninstall` if the launcher and its backup are recognized. It restores Chrome's launcher and keeps the helper files in a `.removed-` folder, because the damaged configuration may be the only record of a custom recovery path. To repair the installation instead, correct the configuration from a known good backup or ask for help rather than removing the profile. For a recognized older installation, including the original prototype with matching helper files and launcher backup, upgrading or uninstalling works even if the former absolute `node`, `nodejs` or versioned Node executable is gone. Unknown executable names are not accepted without a match to the current Node executable.
@@ -43,6 +45,10 @@ Manually save with Ctrl+S. Check available disk space and permissions. Recovery 
 ## Drawing too large
 
 Save a separate copy with **Ctrl+Shift+S** and verify it before closing the editor. Manual saves, including **Ctrl+S**, work independently of recovery. The helper rejects a serialized drawing longer than 268,435,456 UTF-16 code units, including embedded images. This can happen with many small images. Both automatic copies can stay out of date even if the disk has space. The helper waits for a change before retrying. After saving the original, split a copy into smaller drawings or reduce the size of its images. Check for a fresh recovery confirmation.
+
+## File unavailable or autosave stopped
+
+The helper stops automatic writes to the selected file if it cannot read the result of a save. Check the file, permissions and recovery status. Use **Ctrl+Shift+S** to keep a separate copy if unsure. After confirming the file is safe to update, a successful manual save can re-enable automatic writes.
 
 ## The file changed on disk
 

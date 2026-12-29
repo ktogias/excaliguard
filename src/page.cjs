@@ -287,13 +287,15 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
       else retryAt = Date.now() + Math.min(15000, 500 * 2 ** Math.min(failures++, 5));
       // This ends the wait for the earlier write only. It cannot confirm
       // the oversized revision or dismiss the warning for the current scene.
-      if (issue === 'oversized') return;
-      issue = ok ? '' : 'write';
-      if (ok && !partial) confirmed = submitted;
-      if (!ok) {
-        submitted = '';
-        changed = true;
+      if (issue !== 'oversized') {
+        issue = ok ? '' : 'write';
+        if (ok && !partial) confirmed = submitted;
+        if (!ok) {
+          submitted = '';
+          changed = true;
+        }
       }
+      // A smaller revision may already be queued behind the earlier write.
       if (ok && changed && !timer) capture();
       status();
     };
@@ -335,8 +337,11 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
     // alone could adopt another program's write as our own and overwrite it later.
     async function savedMeta(h, expected) {
       const f = await h.getFile();
+      // I/O failures follow the unavailable-file path. Only a file we
+      // actually read can give evidence of a conflicting edit.
+      const contents = await f.text();
       try {
-        const { elements, appState } = JSON.parse(await f.text());
+        const { elements, appState } = JSON.parse(contents);
         return signature(elements, appState.viewBackgroundColor) === expected ? stat(f) : null;
       } catch {
         return null;
@@ -385,8 +390,8 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
               } catch {
                 notice(
                   el
-                    ? 'Το αρχείο δεν είναι διαθέσιμο. Συνεχίζεται η ανάκτηση.'
-                    : 'File unavailable. Recovery remains active.',
+                    ? 'Το αρχείο δεν είναι διαθέσιμο. Έλεγξέ το και πάτησε Ctrl+S για νέα προσπάθεια.'
+                    : 'File unavailable. Check the file and press Ctrl+S to try again.',
                 );
               }
             }

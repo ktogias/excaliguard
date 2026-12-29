@@ -207,6 +207,9 @@ function profileInUse(profile) {
   } catch (e) {
     // ENOENT on the lock leaves the socket owner unknown. Only ESRCH
     // for a verified local PID establishes that this process has exited.
+    if (e.code === 'EPERM' || e.code === 'EACCES')
+      throw Error('Cannot verify the Chrome profile owner (' + e.code +
+        '). Check profile permissions and close Chrome from the account that owns this profile.');
     return e.code !== 'ESRCH';
   }
   return true;
