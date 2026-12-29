@@ -8,7 +8,7 @@ const install = require('../src/page.cjs');
 const { hasImageData, maxScene } = require('../src/recovery.cjs');
 
 // Simulate the editor and advance time explicitly. No network or browser required.
-function editor({ origin = 'https://excalidraw.com', standalone = true, lang = 'en', limit = maxScene, beforeSend } = {}) {
+function editor({ origin = 'https://excalidraw.com', standalone = true, lang = 'en', limit = maxScene, beforeSend, afterWrite } = {}) {
   let now = 10000,
     nextTimer = 0,
     tick;
@@ -39,6 +39,7 @@ function editor({ origin = 'https://excalidraw.com', standalone = true, lang = '
       writes.push(list.length);
       file.content = JSON.stringify({ elements: list, appState: { viewBackgroundColor: s.viewBackgroundColor }, files });
       file.modified++;
+      if (afterWrite) await afterWrite(list.length);
       return { appState: { fileHandle: file } };
     },
   };
@@ -593,6 +594,27 @@ test('a late successful receipt releases a smaller queued edit without waiting f
   e.ack(1);
   assert.equal(e.badge.textContent, 'Recovery copy ✓');
 });
+test('a changed drawing hidden before the next timer tick inherits only an unexpired deadline', async () => {
+  for (const wait of [29999, 30000, 35000]) {
+    const e = editor();
+    e.elements.push({ id: 'a', type: 'rectangle', version: 1 });
+    e.events.pagehide();
+    await e.advance(wait, false);
+    e.elements[0].version++;
+    e.doc.hidden = true;
+    e.events.visibilitychange();
+    assert.equal(e.copies.length, 2);
+    e.ack(0);
+    await e.advance(500);
+    e.ack(1);
+    if (wait < 30000) assert.match(e.badge.textContent, /failed/);
+    else {
+      assert.equal(e.badge.textContent, 'Recovery copy ✓');
+      await e.advance(16000);
+      assert.equal(e.copies.length, 2);
+    }
+  }
+});
 test('a smaller edit after an oversized timeout gets its own receipt deadline', async () => {
   for (const runTimer of [true, false]) {
     const e = editor({ limit: 512 });
@@ -796,6 +818,39 @@ test('a recovery failure stays visible in zen mode and clears with the canvas', 
   e.elements.length = 0;
   e.capture();
   assert.equal(e.badge.hidden, true);
+});
+test('a stale automatic read cannot cancel a newer manual save', async () => {
+  for (const stage of ['preflight', 'read-back', 'read-error']) {
+    let resumeManual, resumeRead;
+    const e = editor({
+      afterWrite: (size) => size === 3 ? new Promise((resolve) => { resumeManual = resolve; }) : undefined,
+    });
+    e.draw();
+    await e.manual();
+    const original = e.file.getFile;
+    let reads = 0;
+    e.file.getFile = async function () {
+      if (++reads === (stage === 'preflight' ? 1 : 2)) {
+        await new Promise((resolve) => { resumeRead = resolve; });
+        if (stage === 'read-error') throw Error('stale read');
+      }
+      return original.call(this);
+    };
+    e.draw();
+    await e.advance(2100);
+    assert.equal(typeof resumeRead, 'function');
+    e.draw();
+    const saving = e.manual();
+    assert.equal(typeof resumeManual, 'function');
+    resumeRead();
+    await flush();
+    assert.doesNotMatch(e.badge.textContent, /File changed/, stage);
+    resumeManual();
+    await saving;
+    e.draw();
+    await e.advance(2100);
+    assert.deepEqual(e.writes, stage === 'preflight' ? [1, 3, 4] : [1, 2, 3, 4], stage);
+  }
 });
 test('a failed read after saving stops named writes without claiming an external edit', async () => {
   for (const manual of [true, false]) {

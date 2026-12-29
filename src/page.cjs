@@ -269,10 +269,12 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
       if (issue === 'oversized') issue = '';
       // Images can finish loading without an element version change. Match receipts to
       // individual transmissions, including a final capture during pagehide.
-      // Replacing an unacknowledged edit must not restart the warning clock.
-      if (!pending) {
-        pendingSince = Date.now();
+      // Hide can precede the next timer tick. Carry over only a live deadline.
+      const now = Date.now();
+      if (!pending || now - pendingSince >= pendingLimit) {
+        pendingSince = now;
         pendingLimit = 30000;
+        if (issue === 'delayed') issue = '';
       }
       // Warn at 30 s regardless of size. Allow one extra second per full
       // 1,048,576 UTF-16 units for a slow write, bounded by the scene cap.
@@ -465,15 +467,17 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
       )
         return;
       busy = true;
+      // Ctrl+S or Save As may take over during any awaited operation.
+      // Only that newer save may decide whether its file is in conflict.
+      const attempt = generation;
+      const current = () => a === active && attempt === generation && !manual;
       try {
         if ((await a.file.queryPermission({ mode: 'readwrite' })) !== 'granted')
           throw Error('permission');
-        if ((await meta(a.file)) !== a.fingerprint) {
-          if (a === active) {
-            conflicted();
-          }
-          return;
-        }
+        if (!current()) return;
+        const before = await meta(a.file);
+        if (!current()) return;
+        if (before !== a.fingerprint) return conflicted();
         const s = api.getAppState(),
           els = api.getSceneElements().filter((e) => !e.isDeleted),
           files = api.getFiles();
@@ -498,16 +502,15 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
           null,
           app,
         );
+        if (!current()) return;
         if (result?.appState?.fileHandle !== a.file) throw Error('save');
         const fingerprint = await savedMeta(a.file, expected);
-        if (!fingerprint) {
-          if (a === active) conflicted();
-          return;
-        }
+        if (!current()) return;
+        if (!fingerprint) return conflicted();
         a.fingerprint = fingerprint;
         a.rev = rev;
       } catch {
-        if (a === active) {
+        if (current()) {
           disarm();
           notice(
             el
