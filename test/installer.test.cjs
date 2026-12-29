@@ -61,6 +61,19 @@ test('a different Chrome profile or unknown directory is left untouched', (t) =>
   fs.mkdirSync(dirs.dest);
   assert.throws(() => inspect(dirs), /Unknown installation/);
 });
+test('a missing launcher backup blocks upgrade and removal with a repair diagnostic', (t) => {
+  const { dirs, original, config } = fixture(t);
+  installHelper(dirs, original, config, '/usr/bin/xdg-open');
+  const entry = fs.readFileSync(dirs.entry, 'utf8');
+  fs.renameSync(dirs.original, dirs.original + '.saved');
+  for (const removing of [true, false]) {
+    assert.throws(() => inspect(dirs, removing), /original\.desktop\.bak.*[Rr]estore/);
+    assert.equal(fs.readFileSync(dirs.entry, 'utf8'), entry);
+    assert.equal(fs.readFileSync(dirs.original + '.saved', 'utf8'), original);
+  }
+  fs.renameSync(dirs.original + '.saved', dirs.original);
+  assert.equal(inspect(dirs).managed, true);
+});
 test('a remaining Chrome socket without a lock cannot establish that the profile is idle', (t) => {
   const { dirs } = fixture(t);
   fs.writeFileSync(path.join(dirs.profile, 'SingletonSocket'), '');
@@ -203,7 +216,13 @@ test('a stale Chrome socket blocks only while its recorded process may be runnin
   const { dirs } = fixture(t);
   const lock = path.join(dirs.profile, 'SingletonLock');
   fs.writeFileSync(path.join(dirs.profile, 'SingletonSocket'), '');
-  const gone = spawnSync(process.execPath, ['-e', '']).pid;
+  const gone = process.pid + 1;
+  const probes = [];
+  t.mock.method(process, 'kill', (pid, signal) => {
+    probes.push([pid, signal]);
+    if (pid === gone) throw Object.assign(Error('no such process'), { code: 'ESRCH' });
+    return true;
+  });
   for (const [target, blocked] of [
     [os.hostname() + '-' + process.pid, true],
     ['another-host-' + gone, true],
@@ -215,6 +234,7 @@ test('a stale Chrome socket blocks only while its recorded process may be runnin
     if (blocked) assert.throws(() => inspect(dirs), /Close the dedicated/, target);
     else assert.equal(inspect(dirs).managed, false);
   }
+  assert.deepEqual(probes, [[process.pid, 0], [gone, 0]]);
 });
 test('insufficient permission to probe the profile owner fails closed with a diagnostic', (t) => {
   const { dirs, original } = fixture(t);

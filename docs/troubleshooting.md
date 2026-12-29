@@ -20,6 +20,10 @@ If it is still missing, save with Ctrl+S, close the dedicated app and run `./ins
 
 Chrome can use the same desktop filename for different profiles. The same warning can also indicate a changed launcher command or a missing or duplicated ExcaliGuard marker. Keep your Chrome profile, drawings and launcher. Compare the primary desktop entry with its original backup and the recorded helper settings before making any changes. A Node upgrade alone is supported when the launcher and configuration still name the same old executable, even after it has disappeared.
 
+## Missing launcher backup
+
+The installer found a helper directory or a marked launcher but could not find `original.desktop.bak`. Keep the launcher, helper directory, Chrome profile and recovery copies. If you have the original backup for this exact profile, restore it at the path printed by the installer. Do not copy the managed launcher into that location. If you cannot identify a matching backup, leave the files in place and ask for help.
+
 ## Installer asks you to close Excalidraw
 
 Close every window of the dedicated app and retry. After a crash the installer ignores a leftover Chrome socket only if the lock names this computer and contains a valid process ID that the installer confirms is no longer running. A lock from another host or a missing, malformed or unreadable lock leaves the profile state unknown, so the installer stops. If the message remains, open and close Excalidraw once so Chrome can replace the lock.

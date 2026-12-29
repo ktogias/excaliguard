@@ -221,12 +221,14 @@ function inspect(dirs, removing = false) {
     stock = readFile(original);
   if (stock !== null && !originalFor(stock, profile))
     throw Error('Unrecognized launcher backup. No changes made.');
+  if (stock === null && (fs.existsSync(dest) ||
+      primarySection(current).split('\n').includes('X-Excalidraw-Autosave=true')))
+    throw Error('Unknown installation at ' + dest + '. Missing launcher backup ' + original +
+      '. Restore only the matching original Chrome launcher backup. No changes made.');
   const managed = stock !== null && current !== null && managedLauncher(current, dest, removing);
   if (current !== null && !managed && !originalFor(current, profile))
     throw Error('Another Chrome profile may own ' + entry +
       ' or the launcher may have been modified. It will not be overwritten.');
-  if (fs.existsSync(dest) && stock === null)
-    throw Error('Unknown installation at ' + dest + '. Move it aside first.');
   if (
     fs.existsSync(profile) &&
     !stock &&
