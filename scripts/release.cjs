@@ -35,6 +35,14 @@ function execute(program, args) {
 function api(command, route) {
   return JSON.parse(command('gh', ['api', 'repos/' + repo + '/' + route]));
 }
+function runItems(command, route, key) {
+  const pages = JSON.parse(command('gh', [
+    'api', 'repos/' + repo + '/' + route + '/' + key + '?per_page=100', '--paginate', '--slurp',
+  ]));
+  requireThat(Array.isArray(pages) && pages.length > 0 && pages.every((page) => Array.isArray(page?.[key])),
+    'Invalid CI response for ' + key);
+  return pages.flatMap((page) => page[key]);
+}
 function tagCommit(command, tag) {
   validateTag(tag);
   let object = api(command, 'git/ref/tags/' + tag).object;
@@ -110,9 +118,9 @@ function checkFiles(dir, names) {
   return digest;
 }
 function findArtifact(command, runId, name) {
-  const artifacts = api(command, 'actions/runs/' + runId + '/artifacts?per_page=100').artifacts;
-  const found = artifacts?.filter((item) => item.name === name && item.expired === false);
-  requireThat(found?.length === 1 && Number.isSafeInteger(found[0].id), 'Expected one unexpired verified CI artifact.');
+  const artifacts = runItems(command, 'actions/runs/' + runId, 'artifacts');
+  const found = artifacts.filter((item) => item.name === name && item.expired === false);
+  requireThat(found.length === 1 && Number.isSafeInteger(found[0].id), 'Expected one unexpired verified CI artifact.');
   return found[0].id;
 }
 function verifiedArtifact(command, tag, commit, runId, dir, recorded) {
@@ -126,7 +134,7 @@ function verifiedArtifact(command, tag, commit, runId, dir, recorded) {
     requireThat(run.run_attempt === recorded.run_attempt, 'CI attempt does not match recorded provenance.');
   } else run = api(command, route);
   requireThat(Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0, 'Invalid CI attempt.');
-  const jobs = api(command, 'actions/runs/' + runId + '/attempts/' + run.run_attempt + '/jobs?per_page=100').jobs;
+  const jobs = runItems(command, route + '/attempts/' + run.run_attempt, 'jobs');
   const { contract, contractHash } = taggedContract(command, commit);
   const name = validateRun(run, jobs, runId, tag, commit, contract);
   const artifactID = findArtifact(command, runId, name);

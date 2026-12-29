@@ -72,9 +72,14 @@ function fixture(t) {
         if (route === 'actions/runs/' + runId) return JSON.stringify(state.run);
         if (route === 'actions/runs/' + runId + '/attempts/1') return JSON.stringify({ ...state.run, run_attempt: 1, conclusion: state.firstAttemptConclusion ?? state.run.conclusion, status: 'completed' });
         if (route === 'actions/runs/' + runId + '/attempts/2') return JSON.stringify({ ...state.run, run_attempt: 2, conclusion: 'success', status: 'completed' });
-        if (/\/attempts\/[12]\/jobs/.test(route)) return JSON.stringify({ jobs: state.jobs });
-        if (route.includes('/artifacts?')) return JSON.stringify({ artifacts: [{ name: state.artifactName, id: state.artifactID, expired: state.expired },
-          ...(state.secondArtifact ? [{ name: name.replace(/-1$/, '-2'), id: 789, expired: false }] : [])] });
+        const pages = (key, items) => {
+          const first = state.firstPage?.[key];
+          const results = first ? [{ [key]: first }, { [key]: items }] : [{ [key]: items }];
+          return JSON.stringify(args.includes('--paginate') && args.includes('--slurp') ? results : results[0]);
+        };
+        if (/\/attempts\/[12]\/jobs/.test(route)) return pages('jobs', state.jobs);
+        if (route.includes('/artifacts?')) return pages('artifacts', [{ name: state.artifactName, id: state.artifactID, expired: state.expired },
+          ...(state.secondArtifact ? [{ name: name.replace(/-1$/, '-2'), id: 789, expired: false }] : [])]);
         if (route === 'releases/tags/' + tag) return JSON.stringify({ tag_name: tag, draft: false, assets: state.assets });
       }
       if (args[0] === 'run' && args[1] === 'download') {
@@ -151,6 +156,18 @@ test('owner prepares a draft from successful exact tag CI, not a local rebuild',
   assert.deepEqual(receipt, f.verify(true));
   assert.equal(f.created().length, 1);
   assert.ok(f.state.calls.some((args) => args[0] === 'sh' && args.at(-1) === '--help'));
+});
+test('release verification checks every page for required jobs and exactly one artifact', (t) => {
+  const f = fixture(t);
+  const unrelated = Array.from({ length: 100 }, (_, i) => ({ name: 'other-' + i }));
+  f.state.firstPage = { jobs: unrelated, artifacts: unrelated };
+  assert.equal(f.create().artifact_id, f.state.artifactID);
+  const duplicate = fixture(t);
+  duplicate.state.firstPage = {
+    artifacts: [{ name: duplicate.state.artifactName, id: 789, expired: false }],
+  };
+  assert.throws(duplicate.create, /one unexpired verified CI artifact/);
+  assert.equal(duplicate.created().length, 0);
 });
 test('draft preparation fails closed before any release write for unauthorized or unverified inputs', (t) => {
   for (const [label, change, error] of [
