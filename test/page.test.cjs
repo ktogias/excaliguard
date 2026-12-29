@@ -451,6 +451,26 @@ test('failed writes back off, and closing still submits immediately', async () =
   e.draw();
   assert.equal(e.badge.textContent, 'Recovery copy ✓');
 });
+test('hiding an oversized edit preserves the disk failure retry delay', async () => {
+  const e = editor({ limit: 512 });
+  e.draw(false);
+  e.elements.push({ id: 'large', type: 'text', version: 1, text: 'x'.repeat(512) });
+  e.events.pagehide();
+  assert.match(e.badge.textContent, /too large/);
+  e.elements.pop();
+  e.events.visibilitychange();
+  await e.advance(499);
+  assert.equal(e.copies.length, 1);
+  await e.advance(1);
+  assert.equal(e.copies.length, 2);
+  e.ack(1, false);
+  await e.advance(999);
+  assert.equal(e.copies.length, 2);
+  await e.advance(1);
+  assert.equal(e.copies.length, 3);
+  e.ack(2);
+  assert.equal(e.badge.textContent, 'Recovery copy ✓');
+});
 test('a missing receipt is reported and the scene is submitted again', async () => {
   const e = editor();
   e.elements.push({ id: 'a', type: 'rectangle', version: 1 });

@@ -249,9 +249,8 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
         if (!(error instanceof RangeError)) throw error;
       }
       if (raw === undefined || raw.length > maxScene) {
-        // Keep submitted so this revision is not retried. Keep the clock
-        // for an outstanding write across edits that cross the size limit.
-        failures = retryAt = 0;
+        // Keep submitted so this revision is not retried. An oversized
+        // edit changes neither an outstanding deadline nor disk retry delays.
         issue = 'oversized';
         return;
       }
