@@ -281,6 +281,29 @@ test('installer reports actual spawn failure and preserves existing launcher', {
   assert.doesNotMatch(result.stderr, /stopped the process/);
   assert.equal(fs.readFileSync(dirs.entry, 'utf8'), original);
 });
+test('a failed first install preserves the original launcher and profile without a partial helper', (t) => {
+  const { dirs, original, config } = fixture(t);
+  const marker = path.join(dirs.profile, 'profile-data');
+  fs.writeFileSync(marker, 'preserve');
+  const rename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === dirs.entry) throw Error('simulated launcher failure');
+    return rename(from, to);
+  });
+  assert.throws(
+    () => installHelper(dirs, original, config, '/usr/bin/xdg-open'),
+    /simulated launcher failure/,
+  );
+  assert.equal(fs.readFileSync(dirs.entry, 'utf8'), original);
+  assert.equal(fs.readFileSync(marker, 'utf8'), 'preserve');
+  assert.equal(inspect(dirs).managed, false);
+  assert.deepEqual(fs.readdirSync(dirs.base), ['chrome']);
+  t.mock.restoreAll();
+  installHelper(dirs, original, config, '/usr/bin/xdg-open');
+  assert.equal(inspect(dirs).managed, true);
+  assert.equal(fs.readFileSync(dirs.original, 'utf8'), original);
+  assert.equal(fs.readFileSync(marker, 'utf8'), 'preserve');
+});
 test('a failed launcher replacement rolls back a staged upgrade', (t) => {
   const { dirs, original, config } = fixture(t);
   installHelper(dirs, original, config, '/usr/bin/xdg-open');

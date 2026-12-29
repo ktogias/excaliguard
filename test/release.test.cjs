@@ -165,6 +165,9 @@ test('draft preparation fails closed before any release write for unauthorized o
     ['wrong commit', (s) => { s.run.head_sha = 'c'.repeat(40); }, /not successful tag CI/],
     ['failed CI', (s) => { s.run.conclusion = 'failure'; }, /not successful tag CI/],
     ['missing gate', (s) => { s.jobs.pop(); }, /Missing successful required job/],
+    ['missing upload job from response', (s) => {
+      s.jobs = s.jobs.filter((job) => job.name !== s.tagContract.uploadJob);
+    }, /Missing successful required job: regression \(22\)/],
     ['skipped artifact upload', (s) => { s.jobs[2].steps[0].conclusion = 'skipped'; }, /upload did not succeed/],
     ['corrupt installer', (s) => { s.artifactContent += 'modified'; }, /checksum do not match/],
     ['expired artifact', (s) => { s.expired = true; }, /unexpired verified CI artifact/],

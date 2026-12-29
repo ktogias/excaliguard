@@ -184,7 +184,8 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
       if (active && !manual && s.fileHandle !== active.file) disarm();
       if (!local(s)) {
         disarm();
-        images.clear();
+        // Keep the submitted image tokens across temporary view mode.
+        // Losing them would rotate an unchanged drawing into both slots.
         status();
         return;
       }

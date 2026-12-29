@@ -490,6 +490,22 @@ test('oversized scenes block both automatic writes until a smaller edit is confi
   await e.advance(1000);
   assert.deepEqual(e.writes, [1, 1]);
 });
+test('temporarily viewing an image does not rotate away the previous recovery copy', () => {
+  const e = editor();
+  e.elements.push({ id: 'a', type: 'image', fileId: 'img', version: 1 });
+  e.files.img = { dataURL: 'data:image/png;base64,AAAA' };
+  e.capture();
+  e.elements[0].version++;
+  e.capture();
+  e.state.viewModeEnabled = true;
+  e.capture();
+  e.state.viewModeEnabled = false;
+  e.capture();
+  assert.equal(e.copies.length, 2, 'the last two distinct revisions must remain available');
+  e.files.img.dataURL = 'data:image/png;base64,BBBB';
+  e.capture();
+  assert.equal(e.copies.length, 3);
+});
 test('same-length image replacements refresh recovery with or without a file version', () => {
   const e = editor();
   e.elements.push({ id: 'a', type: 'image', fileId: 'img', version: 1 });
