@@ -8,7 +8,7 @@ const install = require('../src/page.cjs');
 const { hasImageData, maxScene } = require('../src/recovery.cjs');
 
 // Simulate the editor and advance time explicitly. No network or browser required.
-function editor({ origin = 'https://excalidraw.com', standalone = true, lang = 'en', limit = maxScene } = {}) {
+function editor({ origin = 'https://excalidraw.com', standalone = true, lang = 'en', limit = maxScene, beforeSend } = {}) {
   let now = 10000,
     nextTimer = 0,
     tick;
@@ -85,6 +85,7 @@ function editor({ origin = 'https://excalidraw.com', standalone = true, lang = '
       events[name] = fn;
     },
     send(data) {
+      beforeSend?.();
       const split = data.indexOf('\n');
       receipts.push(Number(data.slice(0, split)));
       copies.push(JSON.parse(data.slice(split + 1)));
@@ -510,6 +511,21 @@ test('a disk failure during an oversized edit backs off before sending a smaller
   await e.advance(500);
   assert.equal(e.copies.length, 2);
   e.ack(1);
+  assert.equal(e.badge.textContent, 'Recovery copy ✓');
+});
+test('a throwing browser binding fails immediately and retries with backoff', async () => {
+  let attempts = 0;
+  const e = editor({ beforeSend() {
+    if (++attempts === 1) throw Error('binding disconnected');
+  } });
+  e.draw();
+  assert.match(e.badge.textContent, /failed/);
+  assert.equal(e.copies.length, 0);
+  await e.advance(499);
+  assert.equal(attempts, 1);
+  await e.advance(1);
+  assert.equal(attempts, 2);
+  e.ack(0);
   assert.equal(e.badge.textContent, 'Recovery copy ✓');
 });
 test('a missing receipt is reported and the scene is submitted again', async () => {

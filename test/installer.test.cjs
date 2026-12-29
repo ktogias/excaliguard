@@ -99,7 +99,7 @@ test('a managed entry requires its primary marker, Node and the installed helper
     [current.replace(process.execPath, '/other/executable'), /Could not verify the marked ExcaliGuard/],
     [current.replace('X-Excalidraw-Autosave=true', ''), /Another Chrome profile/],
     [current.replace('X-Excalidraw-Autosave=true', '') + 'X-Excalidraw-Autosave=true\n', /Another Chrome profile/],
-    [current.replace('launch.cjs', 'other.cjs'), /Another Chrome profile/],
+    [current.replace('launch.cjs', 'other.cjs'), /launcher may have been modified/],
   ]) {
     fs.writeFileSync(dirs.entry, other);
     assert.throws(() => inspect(dirs), diagnostic);
@@ -127,6 +127,19 @@ test('recognize the original markerless prototype only with matching files', (t)
   assert.throws(() => inspect(dirs), /Another Chrome profile/);
 });
 
+test('a recorded Node path can disappear if the launcher and settings still match', (t) => {
+  const { dirs, original, config } = fixture(t);
+  installHelper(dirs, original, config, '/usr/bin/xdg-open');
+  const node = path.join(dirs.home, 'former-node');
+  const current = fs.readFileSync(dirs.entry, 'utf8');
+  fs.writeFileSync(dirs.entry, current.replace(process.execPath, node));
+  fs.writeFileSync(path.join(dirs.dest, 'config.json'), JSON.stringify({ ...config, node }));
+  assert.equal(fs.existsSync(node), false);
+  assert.equal(inspect(dirs).managed, true);
+  assert.equal(inspect(dirs, true).managed, true);
+  installHelper(dirs, inspect(dirs).stock, config, '/usr/bin/xdg-open');
+  assert.equal(fs.readFileSync(dirs.entry, 'utf8'), current);
+});
 test('marked older installations remain upgradeable and removable after Node moves', (t) => {
   const { dirs, original, config } = fixture(t);
   const oldNode = path.join(dirs.home, 'old Node', 'bin', 'node-v22');

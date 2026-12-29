@@ -16,9 +16,9 @@ Draw a shape in the installed app launched from the applications menu. Exit full
 
 If it is still missing, save with Ctrl+S, close the dedicated app and run `./install.sh --check`. Reinstall if a Chrome update replaced the launcher or if the path to Node changed. Check that you are using Google Chrome from a native Linux package. Flatpak and Snap launchers are untested.
 
-## Installer detects another profile
+## Installer cannot identify the launcher
 
-Chrome can use the same desktop filename for different profiles. The installer stops to avoid replacing an unrelated shortcut. Preserve your existing drawings and launcher. Review which installation you want to keep before making any changes. Removing a Chrome profile can permanently erase its browser data.
+Chrome can use the same desktop filename for different profiles. The same warning can also indicate a changed launcher command or a missing or duplicated ExcaliGuard marker. Keep your Chrome profile, drawings and launcher. Compare the primary desktop entry with its original backup and the recorded helper settings before making any changes. A Node upgrade alone is supported when the launcher and configuration still name the same old executable, even after it has disappeared.
 
 ## Installer asks you to close Excalidraw
 

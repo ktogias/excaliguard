@@ -278,7 +278,11 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
       // 1,048,576 UTF-16 units for a slow write, bounded by the scene cap.
       pendingLimit = Math.max(pendingLimit, 30000 + 1000 * Math.floor(raw.length / 1048576));
       pending = ++sequence;
-      send(pending + '\n' + raw);
+      try {
+        send(pending + '\n' + raw);
+      } catch {
+        control.ack(false, pending);
+      }
     }
     control.ack = (ok, receipt) => {
       if (!pending || receipt !== pending) return;
