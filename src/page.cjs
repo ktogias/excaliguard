@@ -358,7 +358,8 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
       // actually read can give evidence of a conflicting edit.
       const contents = await f.text();
       try {
-        const { elements, appState, files } = JSON.parse(contents);
+        const { type, version, elements, appState, files } = JSON.parse(contents);
+        if (type !== 'excalidraw' || version !== 2) return null;
         if (signature(elements, appState.viewBackgroundColor) !== expected.scene) return null;
         for (const [id, dataURL] of expected.data) {
           if (files?.[id]?.dataURL !== dataURL) return null;

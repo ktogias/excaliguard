@@ -40,7 +40,10 @@ function editor({
   const save = {
     async perform(list, s) {
       writes.push(list.length);
-      file.content = JSON.stringify({ elements: list, appState: { viewBackgroundColor: s.viewBackgroundColor }, files });
+      file.content = JSON.stringify({
+        type: 'excalidraw', version: 2, elements: list,
+        appState: { viewBackgroundColor: s.viewBackgroundColor }, files,
+      });
       file.modified++;
       if (afterWrite) await afterWrite(list.length);
       return { appState: { fileHandle: file } };
@@ -992,6 +995,10 @@ test('another program writing right after a save is a conflict, not a new baseli
     return JSON.stringify(doc);
   };
   for (const [manual, edit] of [true, false].flatMap((manual) => [
+    [manual, theirs((doc) => { doc.type = 'other'; })],
+    [manual, theirs((doc) => { doc.version = 3; })],
+    [manual, theirs((doc) => { delete doc.type; })],
+    [manual, theirs((doc) => { delete doc.version; })],
     [manual, theirs((doc) => { doc.elements[0].id = 'theirs'; })],
     // The same IDs and versions do not make the content ours.
     [manual, theirs((doc) => { doc.elements[0].width = 99; })],
