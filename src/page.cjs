@@ -288,6 +288,8 @@ module.exports = function install(key, binding, lang, hasImageData, maxScene) {
     }
     control.ack = (ok, receipt) => {
       if (!pending || receipt !== pending) return;
+      // A throttled page can receive a reply before its overdue timer runs.
+      if (Date.now() - pendingSince >= pendingLimit) ok = false;
       pending = 0;
       if (ok) failures = retryAt = 0;
       else retryAt = Date.now() + Math.min(15000, 500 * 2 ** Math.min(failures++, 5));

@@ -734,6 +734,34 @@ test('same-length image replacements refresh recovery with or without a file ver
   assert.equal(e.copies[1].files.img.dataURL, url + 'BBBB');
   assert.equal(e.copies[2].files.img.version, 2);
 });
+test('a matching receipt at expiry cannot authorize a named write before the next timer tick', async () => {
+  for (const oversized of [false, true]) {
+    const e = editor({ limit: 512 });
+    e.draw();
+    await e.manual();
+    e.elements[0].version++;
+    e.events.pagehide();
+    if (oversized) {
+      e.elements.push({ id: 'large', type: 'text', version: 1, text: 'x'.repeat(512) });
+      e.events.pagehide();
+    }
+    await e.advance(30000, false);
+    e.ack(1);
+    assert.match(e.badge.textContent, oversized ? /too large/ : /failed/);
+    if (oversized) e.elements.pop();
+    e.events.visibilitychange();
+    await e.advance(499);
+    assert.equal(e.copies.length, 2);
+    await e.advance(1);
+    assert.equal(e.copies.length, 3);
+    e.ack(1);
+    await e.advance(2100);
+    assert.deepEqual(e.writes, [1]);
+    e.ack(2);
+    await e.advance(500);
+    assert.deepEqual(e.writes, [1, 1]);
+  }
+});
 test('large writes show a warning at 30 seconds and accept a delayed receipt without retry', async () => {
   const e = editor();
   e.draw();
