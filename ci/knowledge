@@ -1,0 +1,71 @@
+#!/bin/sh
+set -eu
+cd -- "$(dirname -- "$0")/.."
+if test -L .knowledge-kit; then
+  echo 'Use the pinned .knowledge-kit submodule checkout, not a symlink.' >&2
+  exit 1
+fi
+if ! test -f .knowledge-kit/tools/cli.py; then
+  echo 'Run git submodule update --init .knowledge-kit first.' >&2
+  exit 2
+fi
+# Do not let inherited repository/index/config pointers redirect inspection.
+local_git_vars=$(git rev-parse --local-env-vars)
+for name in $local_git_vars; do
+  unset "$name"
+done
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+KNOWLEDGE_KIT_ROOT="$(pwd -P)/.knowledge-kit"
+export KNOWLEDGE_KIT_ROOT
+export KNOWLEDGE_KIT_REVISION
+if ! toolkit_dir=$(git -C .knowledge-kit rev-parse --show-toplevel 2>/dev/null) ||
+   ! test "$toolkit_dir" = "$KNOWLEDGE_KIT_ROOT" ||
+   ! KNOWLEDGE_KIT_REVISION=$(git -C .knowledge-kit rev-parse HEAD 2>/dev/null); then
+  echo 'Restore the pinned Gnostoa revision: .knowledge-kit is not a usable Git checkout.' >&2
+  exit 1
+fi
+if ! test "$KNOWLEDGE_KIT_REVISION" = "$(git rev-parse :.knowledge-kit)" ||
+   ! git -C .knowledge-kit diff --quiet HEAD --; then
+  echo 'Restore the pinned Gnostoa revision and its tracked files before running project checks.' >&2
+  exit 1
+fi
+# Include ignored files: they can still be imported by Python. Capture the
+# command separately so a failed Git inspection cannot count as a clean tree.
+untracked=$(git -C .knowledge-kit ls-files --others)
+if test -n "$untracked"; then
+  echo 'Remove untracked or ignored files from the pinned Gnostoa checkout before running project checks.' >&2
+  exit 1
+fi
+if ! command -v python3 >/dev/null 2>&1; then
+  echo 'Install Python 3.11 or newer and the pinned toolkit runtime dependencies before running project checks.' >&2
+  exit 2
+fi
+# The pinned toolkit requires Python 3.11+. Isolated, no-site preflight
+# avoids importing project/toolkit modules before checking the interpreter.
+if ! python3 -I -S -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+  echo 'Install Python 3.11 or newer before running project checks.' >&2
+  exit 2
+fi
+# Isolated mode ignores ambient PYTHON* configuration and the user site,
+# while the verified toolkit path is inserted explicitly (including venv deps).
+knowledge_cli() {
+  python3 -I -B -c 'import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); runpy.run_module("tools.cli", run_name="__main__", alter_sys=True)' "$KNOWLEDGE_KIT_ROOT" "$@"
+}
+
+case "${1:-check}" in
+  check)
+    knowledge_cli check-runtime --lock .knowledge/kit.lock.yaml
+    knowledge_cli check-change-policy --policy .knowledge/change-control.yaml
+    knowledge_cli check-ci-policy --policy .knowledge/continuous-integration.yaml --verification .knowledge/verification.yaml
+    knowledge_cli validate --profile .knowledge/profile.yaml --bundle knowledge
+    ;;
+  context)
+    knowledge_cli context-pack --profile .knowledge/profile.yaml --bundle knowledge \
+      --seed excaliguard.system.recovery --depth 2 --max-tokens 2200
+    ;;
+  adoption)
+    knowledge_cli adoption-check --execution-route native --seed excaliguard.system.recovery \
+      --depth 2 --max-tokens 2200 --output-dir "${2:?Provide a new directory outside the repository}"
+    ;;
+  *) echo 'usage: ./ci/knowledge [check|context|adoption OUTPUT_DIR]' >&2; exit 2 ;;
+esac

@@ -1,0 +1,9 @@
+version: 1
+toolkit:
+  source: .knowledge-kit
+  revision: 39aa4f25bdf46811600d4a0f6f9c0da52b73c542
+  public_surface_digest: sha256:a85ac8dde00f1ed8fb0425de08597828e97c246ec17ce6556f3f222b27ddb1c1
+  profile: .knowledge/profile.yaml
+runtime:
+  image: ghcr.io/ktogias/gnostoa@sha256:f89bf32c0c4b86bac71fa008579b2385e6ae39bf4822f685479c4f2cc22bfca4
+  revision: 39aa4f25bdf46811600d4a0f6f9c0da52b73c542

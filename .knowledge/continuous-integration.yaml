@@ -1,0 +1,4 @@
+id: excaliguard-continuous-integration
+version: "0.1.0"
+owner: human:ktogias
+extends: [../.knowledge-kit/core/continuous-integration.yaml]

@@ -6,3 +6,5 @@ node_modules/
 chrome/
 *.log
 .env
+
+.venv-knowledge/

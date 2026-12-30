@@ -1,0 +1,32 @@
+id: excaliguard-verification
+version: "0.1.0"
+owner: human:ktogias
+policy: continuous-integration.yaml
+runtime:
+  mode: toolkit
+capabilities:
+  integration: true
+  smoke: true
+  extended: false
+  deployable_artifact: true
+suites:
+  fast:
+    command: ["./ci/verify", fast]
+    timeout_minutes: 3
+    evidence: [test-report]
+  regression:
+    command: ["./ci/verify", regression]
+    timeout_minutes: 5
+    evidence: [test-report]
+  integration:
+    command: ["./ci/verify", integration]
+    timeout_minutes: 3
+    evidence: [test-report]
+  smoke:
+    command: ["./ci/verify", smoke]
+    timeout_minutes: 3
+    evidence: [observation]
+  release:
+    command: ["./ci/verify", release]
+    timeout_minutes: 5
+    evidence: [artifact, observation]

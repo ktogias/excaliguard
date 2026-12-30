@@ -35,7 +35,9 @@ function pipe(browser, event, notify) {
   replies.on('end', finish);
   replies.setEncoding('utf8');
   replies.on('data', (data) => {
-    const messages = (buf + data).split('\0');
+    // Search only the new chunk. Large scenes arrive in many pieces.
+    const messages = data.split('\0');
+    messages[0] = buf + messages[0];
     buf = messages.pop();
     for (const raw of messages) {
       if (!raw) continue;
@@ -50,7 +52,12 @@ function pipe(browser, event, notify) {
         waiting.delete(msg.id);
       } else {
         event(msg).catch((e) => {
-          if (!ended && !/closed|target|context|session/i.test(e.message)) notify('connection');
+          // Closed pages are routine. A timeout naming a Target method is not.
+          if (
+            !ended &&
+            (e.message.startsWith('timeout ') || !/closed|target|context|session/i.test(e.message))
+          )
+            notify('connection');
         });
       }
     }
